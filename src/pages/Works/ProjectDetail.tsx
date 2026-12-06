@@ -136,7 +136,7 @@ function Detail({ project: source, releases, discordUrl }: { project: Project; r
           <section className="space-y-2 text-sm">
             {project.issues && <a href={project.issues} target="_blank" rel="noopener noreferrer" className="hover-target flex gap-2 items-center min-h-9 hover:underline">{t('project.issues')}<ArrowUpRight aria-hidden size={14} /></a>}
             {project.source && <a href={project.source.url} target="_blank" rel="noopener noreferrer" className="hover-target flex gap-2 items-center min-h-9 hover:underline">{t('project.source')}<ArrowUpRight aria-hidden size={14} /></a>}
-            <a href={discordUrl??'https://discord.gg/X9aVJJVvA'} target="_blank" rel="noopener noreferrer" className="hover-target flex gap-2 items-center min-h-9 hover:underline">{t('project.discord')}<ArrowUpRight aria-hidden size={14} /></a>
+            <a href={discordUrl??'https://discord.gg/FNPQY5wCGS'} target="_blank" rel="noopener noreferrer" className="hover-target flex gap-2 items-center min-h-9 hover:underline">{t('project.discord')}<ArrowUpRight aria-hidden size={14} /></a>
             <Link to="/studio" state={{ scrollTo: '#contact' }} className="hover-target flex gap-2 items-center min-h-9 hover:underline">{t('project.support')}<ArrowUpRight aria-hidden size={14} /></Link>
           </section>
         </aside>

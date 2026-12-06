@@ -10,7 +10,7 @@ import { DEFAULT_SITE_CONTENT } from '../content/site-content';
 const links = [
   { name: '爱发电', href: 'https://ifdian.net/a/fimel', icon: afdianIcon },
   { name: 'QQ', href: 'https://qm.qq.com/q/WVvNr3OocQ', icon: qqIcon },
-  { name: 'Discord', href: 'https://discord.gg/X9aVJJVvA', icon: discordIcon },
+  { name: 'Discord', href: 'https://discord.gg/FNPQY5wCGS', icon: discordIcon },
   { name: 'X', href: 'https://x.com/FimelStudio', icon: xIcon },
   { name: 'GitHub', href: 'https://github.com/FimelStudio', icon: githubIcon },
 ];

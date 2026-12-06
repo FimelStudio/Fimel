@@ -136,7 +136,7 @@ test('mobile categories, project Markdown and merged contacts fit 320px', async 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: '.artifacts/project-mobile.png', fullPage: true });
   await nav.getByRole('link', { name: '关于我们', exact: true }).click();
-  await expect(page.locator('#contact a[href="https://discord.gg/X9aVJJVvA"]')).toBeVisible();
+  await expect(page.locator('#contact a[href="https://discord.gg/FNPQY5wCGS"]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

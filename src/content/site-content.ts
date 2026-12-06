@@ -11,7 +11,7 @@ export type SiteContent = {
 };
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   schemaVersion: 1, featured: { maps: [...HOME_FEATURED.maps], released: [...HOME_FEATURED.released], development: [...HOME_FEATURED.development] },
-  studio: {}, contact: { email: 'fimel.studio.mc@gmail.com', qqGroup: '937760015', qqUrl: 'https://qm.qq.com/q/WVvNr3OocQ', discord: 'https://discord.gg/X9aVJJVvA', x: 'https://x.com/FimelStudio', github: 'https://github.com/FimelStudio' }, updates: [],
+  studio: {}, contact: { email: 'fimel.studio.mc@gmail.com', qqGroup: '937760015', qqUrl: 'https://qm.qq.com/q/WVvNr3OocQ', discord: 'https://discord.gg/FNPQY5wCGS', x: 'https://x.com/FimelStudio', github: 'https://github.com/FimelStudio' }, updates: [],
 };
 export function siteContentErrors(value: unknown): string[] {
   const bad = ['网站内容格式不合法，请检查字段、链接和三语文案。'];
