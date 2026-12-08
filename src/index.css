@@ -11,6 +11,15 @@
   unicode-range: U+0020-007E;
 }
 
+@font-face {
+  font-family: 'Monocraft';
+  src: url('/assets/fonts/monocraft/monocraft-latin.woff') format('woff');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0020-007E;
+}
+
 .brand-link { min-height: 44px; gap: 8px; justify-self: start; white-space: nowrap; }
 .brand-mark { width: 44px; height: 44px; flex: none; object-fit: contain; }
 .brand-mark-fallback { display: grid; place-items: center; border: 1px solid currentColor; border-radius: 50%; font: 400 24px 'Fimel Pixel', monospace; }
@@ -115,12 +124,12 @@
 }
 
 .mc-block {
-  --tz: 4rem; /* For mobile: w-32 -> 8rem diameter -> 4rem radius */
+  --tz: 64px; /* Mobile: 128px cube -> 64px exact half-depth */
 }
 
 @media (min-width: 640px) {
   .mc-block {
-    --tz: 6rem; /* For sm and up: w-48 -> 12rem diameter -> 6rem radius */
+    --tz: 74px; /* Desktop: 148px cube -> 74px exact half-depth */
   }
 }
 
@@ -130,6 +139,8 @@
   background-size: cover;
   background-position: center;
   image-rendering: pixelated; /* Essential for true Minecraft texture sharpness */
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 @layer utilities {
@@ -154,10 +165,10 @@
   width: calc(100vw + 40px);
   height: calc(100vh + 40px);
   pointer-events: none;
-  z-index: 9990;
-  opacity: 0.05;
+  z-index: 45;
+  opacity: 0.04;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-  /* Fixed grain keeps the material finish without continuous full-screen repaints. */
+  /* Fixed grain stays below header/modals so overlays remain crisp and noise-free. */
 }
 
 @keyframes noise-shift {
@@ -172,14 +183,106 @@
 
 .work-search::-webkit-search-cancel-button { display: none; }
 
-/* Route content is visible by default; decorative animations never gate routing. */
-.route-content-enter { opacity: 1; animation: route-content-enter 200ms ease-out; }
-.route-curtain { transform: scaleY(0); transform-origin: top; animation: route-curtain-reveal 350ms cubic-bezier(.76,0,.24,1); }
-@keyframes route-content-enter { from { opacity: .92; } to { opacity: 1; } }
-@keyframes route-curtain-reveal { from { transform: scaleY(1); } to { transform: scaleY(0); } }
+/* Route content is visible by default; decorative Minecraft dimension veil never gates routing. */
+.route-content-enter { opacity: 1; animation: route-content-enter 260ms cubic-bezier(.16,1,.3,1); }
+.route-dimension-veil {
+  animation: route-dimension-fade 440ms cubic-bezier(.22,1,.36,1) both;
+  will-change: opacity;
+}
+.route-tp-badge {
+  animation: route-tp-badge 400ms cubic-bezier(.16,1,.3,1) both;
+}
+.route-mini-chunk {
+  animation: route-mini-chunk 240ms steps(2, end) both;
+}
+.chunk-fallback-cell {
+  animation: chunk-fallback-pulse 900ms steps(3, end) infinite;
+}
+.scene-chunk-cell {
+  animation: scene-chunk-wave 1.15s steps(3, end) infinite;
+}
+.scene-grid-sweep {
+  background: linear-gradient(120deg, transparent 35%, rgba(0, 210, 211, 0.08) 50%, transparent 65%);
+  background-size: 220% 220%;
+  animation: scene-grid-sweep 2.2s linear infinite;
+}
+@keyframes route-content-enter { from { opacity: .94; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes route-dimension-fade {
+  0% { opacity: 0.96; }
+  45% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+@keyframes route-tp-badge {
+  0% { opacity: 0; transform: scale(0.92); }
+  22% { opacity: 1; transform: scale(1); }
+  68% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.04); }
+}
+@keyframes route-mini-chunk {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes chunk-fallback-pulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+@keyframes scene-chunk-wave {
+  0%, 100% { opacity: 0.16; }
+  45% { opacity: 1; }
+  75% { opacity: 0.82; }
+}
+@keyframes scene-grid-sweep {
+  0% { background-position: 120% 0%; }
+  100% { background-position: -120% 0%; }
+}
+
+/* Day/Night radial illumination wave via View Transitions API */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  z-index: 9999;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+/* Subtle architectural voxel grid backing while 3D scenes load or fall back */
+.hero-voxel-grid {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.dark .hero-voxel-grid {
+  background-image:
+    linear-gradient(to right, rgba(0, 210, 211, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 210, 211, 0.055) 1px, transparent 1px);
+}
+
+/* Isometric pixel voxel icons for M-HUD & Achievements */
+.pixel-voxel-face {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  image-rendering: pixelated;
+  backface-visibility: hidden;
+}
+
+/* Pixel crisp utility */
+.image-rendering-pixelated {
+  image-rendering: pixelated;
+}
+.font-pixel {
+  font-family: 'Fimel Pixel', 'Monocraft', 'Geist Sans', monospace;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .route-content-enter, .route-curtain { animation: none; }
-  .route-curtain { display: none; }
+  .route-content-enter, .route-dimension-veil, .route-tp-badge, .route-mini-chunk, .chunk-fallback-cell, .scene-chunk-cell, .scene-grid-sweep { animation: none; }
+  .route-dimension-veil, .route-tp-badge, .scene-grid-sweep { display: none; }
 }
 
 .project-markdown { color: var(--color-content); font-size: 1rem; line-height: 1.85; overflow-wrap: anywhere; }

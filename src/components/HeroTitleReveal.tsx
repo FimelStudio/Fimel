@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 export function HeroTitleReveal({ children, className, delay = 0 }: { children: ReactNode, className?: string, delay?: number }) {
   const reducedMotion = useReducedMotion();
   return (
-    <div className="overflow-hidden pb-4">
+    <div className="overflow-x-visible overflow-y-clip pt-3 pb-5 -mt-3">
       <motion.h1 
         initial={reducedMotion ? false : { y: "100%", opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}

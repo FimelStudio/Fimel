@@ -11,9 +11,42 @@ const ProjectDetail = lazy(() => import('./pages/Works/ProjectDetail').then((mod
 const Documentation = lazy(() => import('./pages/Documentation').then((module) => ({ default: module.Documentation })));
 const Router = import.meta.env.BASE_URL === '/' ? BrowserRouter : HashRouter;
 
+// Authentic 5x5 Minecraft Java ChunkStatus loading emblem (white core + green/blue/grey fringe)
+const FALLBACK_CHUNK_ROWS: readonly (readonly string[])[] = [
+  ['#999999', '#31517d', '#22ab22', '#31517d', '#999999'],
+  ['#31517d', '#22ab22', '#ffffff', '#22ab22', '#31517d'],
+  ['#22ab22', '#ffffff', '#ffffff', '#ffffff', '#22ab22'],
+  ['#31517d', '#22ab22', '#ffffff', '#22ab22', '#31517d'],
+  ['#999999', '#31517d', '#22ab22', '#31517d', '#999999'],
+];
+
 function RoutePage({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  return <Suspense fallback={<div role="status" className="pt-40 pb-24 px-6 min-h-[100dvh] text-gray-600 dark:text-gray-400">{t('project.loading')}</div>}>{children}</Suspense>;
+  return (
+    <Suspense
+      fallback={(
+        <div role="status" className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 px-6 pt-28 pb-24">
+          <div aria-hidden="true" className="grid grid-cols-5 bg-black/80 p-1.5 border border-line shadow-md">
+            {FALLBACK_CHUNK_ROWS.flatMap((row, r) =>
+              row.map((color, c) => {
+                const dist = Math.max(Math.abs(r - 2), Math.abs(c - 2));
+                return (
+                  <span
+                    key={`${r}-${c}`}
+                    className="chunk-fallback-cell block h-2.5 w-2.5"
+                    style={{ backgroundColor: color, animationDelay: `${dist * 140}ms` }}
+                  />
+                );
+              }),
+            )}
+          </div>
+          <span className="font-mono text-xs tracking-wider text-content-muted">{t('project.loading')}</span>
+        </div>
+      )}
+    >
+      {children}
+    </Suspense>
+  );
 }
 
 function App() {
