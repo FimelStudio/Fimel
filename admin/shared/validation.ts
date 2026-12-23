@@ -2,7 +2,7 @@ import tags from '../../src/content/project-tags.json';
 import { PUBLIC_ORIGIN } from './model';
 import type { Work } from './model';
 import type { ErrorObject } from 'ajv';
-import { releaseLabelError } from './releases';
+import { mirrorError, releaseLabelError } from './releases';
 import validate from './generated/library-validator.js';
 export { librarySchema } from './schema';
 
@@ -38,6 +38,15 @@ function schemaErrors(value: unknown, errors: ErrorObject[]): string[] {
 }
 
 export function validateLibrary(value: unknown, boundedRequestBody = false): string[] {
+  return checkLibrary(value, boundedRequestBody, false);
+}
+
+// Local recovery can contain a partially typed URL. Saving always validates it.
+export function validateLocalEdits(value: unknown): string[] {
+  return checkLibrary(value, false, true);
+}
+
+function checkLibrary(value: unknown, boundedRequestBody: boolean, localEdits: boolean): string[] {
   // Only the Worker may skip this serialization after readJson has enforced its byte limit.
   if (!boundedRequestBody && JSON.stringify(value).length > 4_000_000) return ['作品库超过 4 MB，请减少正文或拆分内容。'];
   if (!validate(value)) return schemaErrors(value, validate.errors ?? []);
@@ -63,6 +72,8 @@ export function validateLibrary(value: unknown, boundedRequestBody = false): str
       const context = releaseContext(work, workIndex, versionIndex, release.label);
       const labelError = releaseLabelError(release.label, release.status);
       if (labelError) errors.push(`${context}：${labelError}`);
+      const linkError = mirrorError(release.mirror);
+      if (linkError && !localEdits) errors.push(`${context}：${linkError}`);
       if (versionIds.has(release.id)) errors.push(`${context}：版本记录重复。`);
       if (release.label && labels.has(release.label)) errors.push(`${context}：版本号重复，请使用不同的版本号。`);
       versionIds.add(release.id); if (release.label) labels.add(release.label);

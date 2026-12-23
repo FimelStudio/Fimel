@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ArrowUp, Download, FileArchive, Plus, Trash2 } from 'lucide-react';
 import type { Locale, Release, Work } from '../shared/model';
-import { releaseLabelError } from '../shared/releases';
+import { mirrorError, releaseLabelError } from '../shared/releases';
+import { mirrorProviders, mirrorUrlLimit, type MirrorProvider } from '../../src/content/download-mirrors';
 import { ReleaseCompatibilityFields } from './ReleaseCompatibilityFields';
 import { UploadPanel } from './UploadPanel';
 
@@ -22,6 +23,8 @@ function formatSize(size: number) {
 export function ReleaseEditor({ work, locale, publicUrls, uploading, update, onSave, onUploadBusy }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const release = work.versions.find(version => version.id === selectedId) ?? work.versions[0];
+  const mirror = release?.mirror;
+  const linkError = mirrorError(mirror);
   const patch = (changes: Partial<Release>) => update({ ...work, versions: work.versions.map(version => version.id === release.id ? { ...version, ...changes } : version) });
   const labelError = release && (releaseLabelError(release.label, release.status) || (release.label && work.versions.some(version => version.id !== release.id && version.label === release.label) ? '此版本号已存在，请为不同发行使用不同版本号。' : ''));
   const isPublic = (version: Release) => version.files.some(file => !!publicUrls[file.id]);
@@ -40,8 +43,8 @@ export function ReleaseEditor({ work, locale, publicUrls, uploading, update, onS
       <nav className="release-list" aria-label="发行版本列表">
         {work.versions.map((version, index) => <button type="button" key={version.id} aria-current={version.id === release.id ? 'true' : undefined} disabled={uploading} onClick={() => setSelectedId(version.id)}>
           <span className="release-list-title"><strong>{version.label || '未命名版本'}</strong>{index === 0 && <span className="release-latest">最新</span>}</span>
-          <span className="release-list-meta">{version.date || '未填写日期'} · {version.files.length} 个文件</span>
-          <span className="release-list-status">{isPublic(version) ? '官网已有此版本' : version.status === 'draft' ? '私有草稿' : '待随作品发布'}{releaseLabelError(version.label, version.status) ? ' · 信息待修正' : ''}</span>
+          <span className="release-list-meta">{version.date || '未填写日期'} · {version.files.length} 个文件{version.mirror && ` · ${mirrorProviders[version.mirror.provider].zh}`}</span>
+          <span className="release-list-status">{isPublic(version) ? '官网已有此版本' : version.status === 'draft' ? '私有草稿' : '待随作品发布'}{releaseLabelError(version.label, version.status) || mirrorError(version.mirror) ? ' · 信息待修正' : ''}</span>
         </button>)}
       </nav>
       <section className="release-editor" key={release.id} aria-label="当前版本编辑">
@@ -50,6 +53,23 @@ export function ReleaseEditor({ work, locale, publicUrls, uploading, update, onS
           <label htmlFor={`release-label-${release.id}`}>版本号<input id={`release-label-${release.id}`} aria-label="版本号" value={release.label} placeholder="例如 1.0.0 或 1.21.11-v1.0" aria-invalid={!!labelError} aria-describedby={`release-label-help-${release.id}`} onChange={event => patch({ label: event.target.value })}/><small id={`release-label-help-${release.id}`} className={labelError ? 'field-error' : undefined}>{labelError || '草稿可暂时留空；发行前填写。使用英文、数字及 . _ + -，最长 80 个字符。'}</small></label>
           <label>发布日期<input type="date" value={release.date} onChange={event => patch({ date: event.target.value })}/></label>
           <label>发行状态<select aria-label="发行状态" value={release.status} onChange={event => patch({ status: event.target.value as Release['status'] })}><option value="draft">未发行（私有）</option><option value="released">已发行（随作品发布）</option></select><small>选择“已发行”后，此版本才会进入作品的发布预览；仍需确认发布。</small></label>
+          <label>网盘下载
+            <select aria-label="网盘下载" value={mirror?.provider ?? ''} onChange={event => {
+              const provider = event.target.value as MirrorProvider | '';
+              patch({ mirror: provider ? { provider, url: '' } : undefined });
+            }}>
+              <option value="">无</option>
+              {Object.entries(mirrorProviders).map(([key, provider]) => <option key={key} value={key}>{provider.zh}</option>)}
+            </select>
+            <small>{mirror ? '本版本的所有文件共用一个网盘链接。多文件版本请分享包含全部文件的文件夹。' : '访客点击“下载”后直接下载文件。'}</small>
+          </label>
+          {mirror && <label className="full">网盘分享链接
+            <input type="url" required aria-label="网盘分享链接" maxLength={mirrorUrlLimit} autoComplete="off" spellCheck={false}
+              placeholder={`https://${mirrorProviders[mirror.provider].hosts[0]}/…`} value={mirror.url}
+              aria-invalid={!!linkError} aria-describedby="release-mirror-help"
+              onChange={event => patch({ mirror: { ...mirror, url: event.target.value.trim() } })}/>
+            <small id="release-mirror-help" className={linkError ? 'field-error' : undefined}>{linkError ?? '发布后，访客可选择直接下载或网盘下载。请确保分享链接可以公开访问。'}</small>
+          </label>}
         </div>
         <section className="release-section" aria-label="版本文件"><div className="release-section-heading"><h3>下载文件</h3><span>{release.files.length} / 30 个文件</span></div>
           <UploadPanel workId={work.id} versionId={release.id} kind="file" onBusyChange={onUploadBusy} disabled={uploading || release.files.length >= 30} disabledHint={release.files.length >= 30 ? '此版本已达到 30 个文件上限。移除不需要的草稿关联后可以继续添加。' : '请先完成或暂停当前上传，再添加文件。'} beforeUpload={async files => {

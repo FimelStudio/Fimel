@@ -100,6 +100,8 @@
 }
 
 :root { color-scheme: light; }
+html:has(.download-dialog[open]) { overflow: hidden; }
+.download-dialog :is(a, button) { cursor: pointer; }
 
 .dark {
   color-scheme: dark;

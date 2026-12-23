@@ -3,8 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { Download } from 'lucide-react';
 import { assetUrl, projectDownloadUrl } from '../content/projects';
 import type { Project } from '../content/projects';
+import type { DownloadMirror } from '../content/download-mirrors';
+import { ReleaseDownload, type DownloadHandler } from './ReleaseDownload';
 
-export function ProjectDownload({ project, onDownload, selectVersion=false, onSelectVersion, preview=false }: { project: Project; onDownload?: () => void; selectVersion?:boolean; onSelectVersion?:()=>void; preview?:boolean }) {
+export function ProjectDownload({ project, mirror, onDownload: track, selectVersion=false, onSelectVersion, preview=false }: { project: Project; mirror?: DownloadMirror; onDownload?: DownloadHandler; selectVersion?:boolean; onSelectVersion?:()=>void; preview?:boolean }) {
+  const onDownload = () => track?.('direct');
   const { t } = useTranslation();
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const requestRef = useRef<AbortController | null>(null);
@@ -52,7 +55,7 @@ export function ProjectDownload({ project, onDownload, selectVersion=false, onSe
   const directDownload = projectDownloadUrl(project);
   if (selectVersion) return <button type="button" onClick={onSelectVersion} disabled={preview || !onSelectVersion} aria-controls={preview ? undefined : 'project-content'} className={className}><Download size={17} aria-hidden />{t('project.select_version_download')}</button>;
   if(preview)return directDownload||project.latestReleaseRepo?<button type="button" disabled className={className}><Download size={17} aria-hidden />{t('project.download')}</button>:null;
-  if (project.downloadUrl) return <a href={directDownload} download onClick={onDownload} className={className}><Download size={17} aria-hidden />{t('project.download')}</a>;
+  if (project.downloadUrl) return <ReleaseDownload href={project.downloadUrl} mirror={mirror} onDownload={track} className={className}/>;
   if (project.latestReleaseRepo) return <div>
     <button type="button" onClick={() => void download()} disabled={status === 'loading'} aria-busy={status === 'loading'} className={`${className} disabled:opacity-60 disabled:cursor-wait`}>
       <Download size={17} aria-hidden />{t(status === 'loading' ? 'project.downloading' : 'project.download_latest')}

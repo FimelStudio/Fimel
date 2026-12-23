@@ -1,6 +1,7 @@
 import type { Library, Work } from '../shared/model';
 import type { AuditChange, AuditEvent, AuditFeed } from '../shared/audit';
 import { localizedText } from '../../src/content/projects';
+import { mirrorProviders } from '../../src/content/download-mirrors';
 import { validateLibrary } from '../shared/validation';
 import { ApiError, putJson, readJson } from './http';
 import { libraryState } from './storage';
@@ -33,6 +34,14 @@ export function libraryChanges(before:Library,after:Library):AuditChange[] {
     const textChange=(name:string,a:string|undefined,b:string|undefined)=>{if(a!==b)output.push({name,before:a===undefined?'未设置':`${a.length} 字符`,after:b===undefined?'未设置':`${b.length} 字符${a!==undefined&&a.length===b.length?'（内容已更改）':''}`});};
     for(const tab of ['description','changelog','versions']as const)for(const locale of ['zh','en','ja']as const)textChange(`${{description:'正文介绍',changelog:'更新日志',versions:'版本正文'}[tab]} · ${locale}`,old?.markdown[tab][locale],current?.markdown[tab][locale]);
     const previousVersions=new Map(old?.versions.map(v=>[v.id,v])??[]),nextVersions=new Map(current?.versions.map(v=>[v.id,v])??[]);
+    for (const id of new Set([...previousVersions.keys(), ...nextVersions.keys()])) {
+      const a = previousVersions.get(id), b = nextVersions.get(id);
+      if (stable(a?.mirror) === stable(b?.mirror)) continue;
+      // Share URLs can include access codes. Keep only the provider in the audit log.
+      output.push({ name: `网盘下载 · ${(b ?? a)!.label}`,
+        before: a?.mirror ? mirrorProviders[a.mirror.provider].zh : '无',
+        after: b?.mirror ? mirrorProviders[b.mirror.provider].zh + (a?.mirror?.provider === b.mirror.provider ? '（链接已更改）' : '') : '无' });
+    }
     for(const id of new Set([...previousVersions.keys(),...nextVersions.keys()]))for(const locale of ['zh','en','ja']as const){const a=previousVersions.get(id),b=nextVersions.get(id);const localized=(value:Work['versions'][number]|undefined)=>typeof value?.changelog==='string'?(locale==='zh'?value.changelog:undefined):value?.changelog?.[locale];textChange(`发行日志 · ${(b??a)!.label} · ${locale}`,localized(a),localized(b));}
     record('截图集',old?.gallery.map(a=>a.displayName??a.name),current?.gallery.map(a=>a.displayName??a.name));
     const releases=(work:Work|undefined)=>work?.versions.map(v=>({version:v.label,status:v.status,date:v.date,gameVersions:v.gameVersions,files:v.files.map(a=>({name:a.displayName??a.name,size:a.size,primary:!!a.primary})),changelogLength:JSON.stringify(v.changelog).length}));

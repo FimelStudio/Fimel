@@ -7,6 +7,8 @@ import type {Library,Work,PublicManifest} from '../shared/model';
 import {publicationFingerprint,mergeWork} from '../shared/revisions';
 import {DEFAULT_SITE_CONTENT} from '../../src/content/site-content';
 import {parseReleases,releaseProject,fileSize} from '../../src/content/releases';
+import {validateLibrary,validateLocalEdits} from '../shared/validation';
+import {libraryChanges} from '../worker/audit';
 let mf:Miniflare;
 before(async()=>{const bundle=await build({entryPoints:['admin/worker/local.ts'],bundle:true,write:false,format:'esm',platform:'browser'});mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-10-12',r2Buckets:['PRIVATE','PUBLIC'],bindings:{ADMIN_ORIGIN:'http://127.0.0.1:5174',ACCESS_AUD:'local-test',ACCESS_ISSUER:'https://local.invalid',ADMIN_EMAILS:'local-admin@example.invalid'}}));await mf.ready;});
 after(async()=>{await mf?.dispose();});
@@ -87,6 +89,26 @@ test('下载版本解析拒绝草稿和私有地址，兼容无版本的旧目�
   for(const altered of [{...release,status:'draft'},{...release,files:[{...file,publicUrl:'https://evil.invalid/a.zip'}]},{...release,files:[{...file,privateKey:'secret'}]}])assert.throws(()=>parseReleases({releases:{'release-test':[altered]}},[project]));
 });
 
+test('网盘链接按版本校验，错误配置不影响官网直链，管理日志不记录分享地址',async()=>{
+  const work=await add('mirror-validation');
+  const mirror={provider:'quark' as const,url:'https://pan.quark.cn/s/abc?pwd=secret'};
+  const version={id:'r1',label:'v1',date:'2026-12-23',status:'released' as const,gameVersions:[],changelog:'',files:[],mirror};
+  const library=(url:string):Library=>({schemaVersion:1,works:[{...work,versions:[{...version,mirror:{...mirror,url}}]}]});
+  assert.deepEqual(validateLibrary(library(mirror.url)),[]);
+  assert.deepEqual(validateLocalEdits(library('')),[]);
+  for(const url of ['', 'javascript:alert(1)', 'http://pan.quark.cn/s/abc', 'https://pan.baidu.com/s/abc',
+    'https://pan.quark.cn.evil.invalid/s/abc','https://user@pan.quark.cn/s/abc','https://pan.quark.cn/']){
+    const invalid=library(url);
+    assert.match(validateLibrary(invalid).join(' '),/v1.*夸克网盘/);
+    const versions=invalid.works[0].versions;
+    assert.equal(parseReleases({releases:{'mirror-validation':versions}},[work.project])['mirror-validation'][0].mirror,undefined);
+  }
+  assert.equal((await save(work,library('').works[0])).status,422);
+  const changes=libraryChanges(library(mirror.url),library('https://pan.quark.cn/s/other'));
+  assert.match(JSON.stringify(changes),/链接已更改/);
+  assert.doesNotMatch(JSON.stringify(changes),/quark.cn|secret/);
+});
+
 test('未命名版本可保存和恢复并创建上传会话，发布只公开完成的发行版本',async()=>{
   const work=await add('unfinished-releases');
   const privateBucket=await mf.getR2Bucket('PRIVATE'),publicBucket=await mf.getR2Bucket('PUBLIC');
@@ -97,8 +119,8 @@ test('未命名版本可保存和恢复并创建上传会话，发布只公开�
   const draft={label:'',date:'2026-10-26',gameVersions:[],status:'draft' as const,changelog:{zh:''},files:[]};
   const changed:Work={...work,project:{...work.project,status:'released'},versions:[
     {...draft,id:'unfinished',files:[{id:'private-release',name:'private.zip',size:23,mime:'application/zip',sha256:'a'.repeat(64),privateKey}]},
-    {...draft,id:'another-unfinished'},
-    {...draft,id:'stable',label:'1.0',status:'released',files:[{id:'stable-file',name:'stable.zip',size:11,mime:'application/zip',sha256:'b'.repeat(64),publicUrl:`https://download.studiofimel.com/${publicKey}`}]},
+    {...draft,id:'another-unfinished',mirror:{provider:'quark',url:'https://pan.quark.cn/s/private-draft'}},
+    {...draft,id:'stable',label:'1.0',status:'released',mirror:{provider:'baidu',url:'https://pan.baidu.com/s/stable?pwd=test'},files:[{id:'stable-file',name:'stable.zip',size:11,mime:'application/zip',sha256:'b'.repeat(64),publicUrl:`https://download.studiofimel.com/${publicKey}`}]},
   ]};
   const saved=await save(work,changed);assert.equal(saved.status,200,await saved.text());
   const initial=await state();const stored=initial.library.works.find(w=>w.id===work.id)!;
@@ -126,6 +148,8 @@ test('未命名版本可保存和恢复并创建上传会话，发布只公开�
   assert.equal(published.status,200,await published.text());
   const after=await state();assert.deepEqual(after.public.releases[work.project.slug].map(v=>v.label),['1.0']);
   const manifest=await(await publicBucket.get('data/works.json'))!.text();
+  assert.doesNotMatch(manifest,/private-draft/);
+  assert.deepEqual(parseReleases(JSON.parse(manifest),[work.project])[work.project.slug][0].mirror,changed.versions[2].mirror);
   assert.ok(!manifest.includes('private-release'));assert.ok(!manifest.includes('privateKey'));assert.ok(!manifest.includes('another-unfinished'));
   assert.deepEqual((await publicBucket.list({prefix:'works/bedrock/unfinished-releases/'})).objects.map(o=>o.key),[publicKey]);
   assert.ok(await privateBucket.head(privateKey));

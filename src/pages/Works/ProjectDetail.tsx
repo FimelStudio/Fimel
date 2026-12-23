@@ -33,7 +33,7 @@ function Detail({ project: source, releases, discordUrl }: { project: Project; r
   const activeTab: ProjectTab = PROJECT_TABS.includes(tabParam as ProjectTab) ? tabParam as ProjectTab : 'description';
   const versionsTabRef = useRef<HTMLButtonElement>(null);
   const [versionNavigation, setVersionNavigation] = useState(0);
-  const [downloadAck, setDownloadAck] = useState(false);
+  const [downloadAck, setDownloadAck] = useState<'direct' | 'mirror' | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const downloadAckTimer = useRef<number | null>(null);
   const copyLinkTimer = useRef<number | null>(null);
@@ -77,13 +77,13 @@ function Detail({ project: source, releases, discordUrl }: { project: Project; r
   const buttonBase = 'hover-target inline-flex items-center gap-2 min-h-12 px-4 rounded-sm border border-obsidian/20 dark:border-line text-sm hover:border-obsidian dark:hover:border-content-muted active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link transition-all';
   const secondaryButton = `${buttonBase} bg-white/80 dark:bg-surface-raised`;
 
-  const trackDownload = () => {
+  const trackDownload = (method: 'direct' | 'mirror' = 'direct') => {
     recordWorkEvent(project.slug, 'download');
     if (project.downloadSlug) void recordDownload(project.downloadSlug);
     unlockAchievement('loot_collector');
-    setDownloadAck(true);
+    setDownloadAck(method);
     if (downloadAckTimer.current) window.clearTimeout(downloadAckTimer.current);
-    downloadAckTimer.current = window.setTimeout(() => setDownloadAck(false), 3200);
+    downloadAckTimer.current = window.setTimeout(() => setDownloadAck(null), 3200);
   };
 
   const copyShareLink = async () => {
@@ -158,7 +158,7 @@ function Detail({ project: source, releases, discordUrl }: { project: Project; r
             <div className="flex flex-wrap gap-3 mt-6 items-start">
               <ProjectDownloads project={project} releases={releases} onDownload={trackDownload} onSelectVersion={selectVersion} />
               {project.store && (
-                <a href={project.store} onClick={trackDownload} target="_blank" rel="noopener noreferrer" className={`${buttonBase} bg-obsidian dark:bg-diamond text-white dark:text-obsidian`}>
+                <a href={project.store} onClick={() => trackDownload()} target="_blank" rel="noopener noreferrer" className={`${buttonBase} bg-obsidian dark:bg-diamond text-white dark:text-obsidian`}>
                   <ExternalLink size={16} aria-hidden />{t('project.store')}
                 </a>
               )}
@@ -180,7 +180,7 @@ function Detail({ project: source, releases, discordUrl }: { project: Project; r
             {downloadAck && (
               <p role="status" aria-live="polite" className="mt-3 inline-flex items-center gap-2 font-mono text-xs text-brand">
                 <CheckCircle2 size={14} aria-hidden="true" />
-                <span>{t('experience.download_started')}</span>
+                <span>{t(downloadAck === 'mirror' ? 'project.mirror_opened' : 'experience.download_started')}</span>
               </p>
             )}
             {project.status !== 'released' && <p className="mt-4 text-sm text-gray-600 dark:text-content-muted">{t('project.developing')}</p>}

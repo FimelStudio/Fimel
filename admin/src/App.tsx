@@ -10,7 +10,7 @@ import { localizedText, PROJECT_TYPES } from '../../src/content/projects';
 import tags from '../../src/content/project-tags.json';
 import { LOCALES, makeWork } from '../shared/model';
 import type { Library, Locale, PublicManifest, Work } from '../shared/model';
-import { validateLibrary } from '../shared/validation';
+import { validateLibrary, validateLocalEdits } from '../shared/validation';
 import { api, RequestError } from './api';
 import { sameWork } from '../shared/revisions';
 import type { WorkConflict } from '../shared/revisions';
@@ -113,7 +113,7 @@ export function App() {
   }
   function restoreRecovery(){
     const record=recovery.found;if(!record)return;
-    const errors=validateLibrary({schemaVersion:1,works:record.edits.map(edit=>edit.work)});if(errors.length){setError('本机恢复记录无效，请保留导出并检查。');return;}
+    const errors=validateLocalEdits({schemaVersion:1,works:record.edits.map(edit=>edit.work)});if(errors.length){setError('本机恢复记录无效，请保留导出并检查。');return;}
     const edits=new Map(record.edits.map(edit=>[edit.work.id,edit]));
     setLibrary(prev=>({...prev,works:[...prev.works.map(w=>edits.get(w.id)?.work??w),...record.edits.filter(edit=>!prev.works.some(w=>w.id===edit.work.id)).map(edit=>edit.work)]}));
     setOriginal(previous=>{const base=JSON.parse(previous) as Library;return JSON.stringify({...base,works:base.works.filter(w=>!edits.has(w.id)).concat(record.edits.flatMap(edit=>edit.base?[edit.base]:[]))});});

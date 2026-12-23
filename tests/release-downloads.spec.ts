@@ -13,16 +13,80 @@ function release(files=1):DownloadRelease {
   }))};
 }
 
-async function fixture(page:Page,releases:DownloadRelease[],language='zh') {
+async function fixture(page:Page,releases:DownloadRelease[],language='zh',theme='light') {
   const catalogue=JSON.parse(await readFile('public/works/catalogue.json','utf8'));
   const source=catalogue.projects.find((project:Project)=>project.slug==='fimel-card');
   const data={schemaVersion:2,projects:[{...source,status:'released'}],releases:{'fimel-card':releases}};
-  await page.addInitScript(locale=>{localStorage.setItem('fimel_user_lang',locale);localStorage.setItem('fimel_theme','light');},language);
+  await page.addInitScript(({language,theme})=>{localStorage.setItem('fimel_user_lang',language);localStorage.setItem('fimel_theme',theme);},{language,theme});
   await page.route('**/works/catalogue.json',route=>route.fulfill({json:data}));
   await page.route('https://download.studiofimel.com/data/works.json',route=>route.fulfill({json:data}));
   await page.goto('/#/works/fimel-card');
   return page.locator('header').filter({has:page.getByRole('heading',{level:1})});
 }
+
+const mirror = {provider:'quark' as const,url:'https://pan.quark.cn/s/demo?pwd=1234'};
+for(const [locale,theme,download,title,direct,cloud,close] of [
+  ['zh','light','下载','下载方式','直接下载','夸克网盘下载','关闭下载方式'],
+  ['en','dark','Download','Download options','Direct download','Use Quark Drive','Close download options'],
+  ['ja','light','ダウンロード','ダウンロード方法','直接ダウンロード','Quark Driveを使う','ダウンロード方法を閉じる'],
+] as const)test(`${locale} 单文件下载弹窗支持关闭、恢复焦点和直接下载`,async({page})=>{
+  const current={...release(),mirror};
+  const header=await fixture(page,[current],locale,theme);
+  const trigger=header.getByRole('button',{name:download,exact:true});
+  const dialog=page.getByRole('dialog',{name:title,exact:true});
+  const file=current.files[0].publicUrl;
+  let requests=0;
+  await page.route(file,route=>{requests++;return route.fulfill({contentType:'application/zip',headers:{'Content-Disposition':'attachment; filename="sample.zip"'},body:'fixture'});});
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('link',{name:direct})).toHaveAttribute('href',file);
+  await expect(dialog.getByRole('link',{name:cloud})).toHaveAttribute('href',mirror.url);
+  await dialog.screenshot({path:`.artifacts/download-method-${locale}.png`});
+  await dialog.getByRole('button',{name:close}).click();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await page.mouse.click(15,15);
+  await expect(dialog).toHaveCount(0);
+  expect(requests).toBe(0);
+  await page.setViewportSize({width:320,height:700});
+  await trigger.click();
+  expect(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth&&d.getBoundingClientRect().right<=innerWidth)).toBe(true);
+  const pending=page.waitForEvent('download');
+  await dialog.getByRole('link',{name:direct}).click();
+  expect((await pending).url()).toBe(file);
+  await expect(dialog).toHaveCount(0);
+  expect(requests).toBe(1);
+});
+
+test('选择版本不弹窗，主文件和附加文件共用本版本网盘，其他版本仍直下',async({page,context})=>{
+  const current={...release(2),mirror};
+  const previous={...release(),id:'old',label:'0.9',gameVersions:['1.20']};
+  const header=await fixture(page,[current,previous],'zh','dark');
+  await header.getByRole('button',{name:'选择版本下载'}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const rows=page.locator('.version-row');
+  await expect(rows.last().getByRole('link',{name:'下载',exact:true})).toHaveAttribute('href',previous.files[0].publicUrl);
+  const actions=rows.first().getByRole('button',{name:'下载',exact:true});
+  await actions.first().click();
+  const dialog=page.getByRole('dialog',{name:'下载方式'});
+  await expect(dialog).toContainText('若网页直接下载缓慢，可使用夸克网盘下载。');
+  await expect(dialog.getByRole('link',{name:'直接下载'})).toHaveAttribute('href',current.files[0].publicUrl);
+  await page.keyboard.press('Escape');
+  await rows.first().locator('summary').first().click();
+  await actions.last().click();
+  await expect(dialog.getByRole('link',{name:'直接下载'})).toHaveAttribute('href',current.files[1].publicUrl);
+  await context.route(mirror.url,route=>route.fulfill({body:'mirror'}));
+  const opened=context.waitForEvent('page');
+  await dialog.getByRole('link',{name:'夸克网盘下载'}).click();
+  const popup=await opened;
+  await expect(popup).toHaveURL(mirror.url);
+  await popup.close();
+  await expect(dialog).toHaveCount(0);
+  await expect(header).toContainText('已打开网盘分享页');
+});
 
 test('单个有文件的发布直接下载并注明适用环境，空发布不产生多版本入口',async({page})=>{
   const current=release();const header=await fixture(page,[{...current,id:'empty',files:[]},current]);
@@ -56,7 +120,7 @@ for(const [language,button,tab]of [
 });
 
 test('选择版本和筛选不回调下载计数，具体文件下载仅回调一次，预览入口禁用',async({page})=>{
-  const current=release(),previous={...release(),id:'previous',label:'v0.9',gameVersions:['1.20.1']};
+  const current={...release(),mirror},previous={...release(),id:'previous',label:'v0.9',gameVersions:['1.20.1']};
   const bundled=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
     import {useState} from 'react';
     import {createRoot} from 'react-dom/client';
@@ -84,6 +148,23 @@ test('选择版本和筛选不回调下载计数，具体文件下载仅回调�
   await expect(page.getByRole('status',{name:'版本选择次数',exact:true})).toHaveText('1');await expect(page.getByRole('status',{name:'下载计数',exact:true})).toHaveText('0');
   const pending=page.waitForEvent('download');await page.getByRole('link',{name:'下载',exact:true}).click();await pending;
   await expect(page.getByRole('status',{name:'下载计数',exact:true})).toHaveText('1');
+  await page.getByRole('combobox',{name:'游戏版本',exact:true}).selectOption('1.21.11');
+  const trigger=page.getByRole('button',{name:'下载',exact:true});
+  const count=page.getByRole('status',{name:'下载计数',exact:true});
+  await trigger.click();
+  await page.keyboard.press('Escape');
+  await expect(count).toHaveText('1');
+  await trigger.click();
+  const direct=page.waitForEvent('download');
+  await page.getByRole('link',{name:'直接下载'}).click();
+  await direct;
+  await expect(count).toHaveText('2');
+  await page.context().route(mirror.url,route=>route.fulfill({body:'mirror'}));
+  await trigger.click();
+  const opened=page.context().waitForEvent('page');
+  await page.getByRole('link',{name:'夸克网盘下载'}).click();
+  await (await opened).close();
+  await expect(count).toHaveText('3');
 });
 test('多版本入口先进入版本页并定位焦点，筛选后下载对应文件',async({page})=>{
   const catalogue=JSON.parse(await readFile('public/works/catalogue.json','utf8'));const project=catalogue.projects.find((p:{slug:string})=>p.slug==='bingo-but-dont-do-it');

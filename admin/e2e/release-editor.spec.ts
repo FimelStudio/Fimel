@@ -97,6 +97,39 @@ async function expectVersionError(page: Page) {
   await expect(inlineError).not.toContainText(/must match|pattern/);
 }
 
+test('网盘设置按版本保存，检查域名并允许关闭', async ({ page }) => {
+  const slug = await createWork(page);
+  await openReleases(page);
+  await addRelease(page, '1.0');
+  const provider = page.getByLabel('网盘下载', { exact: true });
+  const url = page.getByLabel('网盘分享链接', { exact: true });
+  await expect(provider).toHaveValue('');
+  await expect(url).toHaveCount(0);
+  await provider.selectOption('quark');
+  await expect(url).toHaveAttribute('required', '');
+  await url.fill('https://pan.baidu.com/s/abc');
+  await page.getByRole('button', { name: '保存草稿', exact: true }).first().click();
+  await expect(url).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('.release-editor .field-error')).toContainText('夸克网盘');
+  const share = 'https://pan.quark.cn/s/share?pwd=test';
+  await url.fill(share);
+  await expect(url).toHaveAttribute('aria-invalid', 'false');
+  await addRelease(page, '2.0');
+  await expect(provider).toHaveValue('');
+  await saveDraft(page);
+  await reopenWork(page, slug);
+  await page.locator('.release-list button').last().click();
+  await expect(provider).toHaveValue('quark');
+  await expect(url).toHaveValue(share);
+  await page.locator('.release-basics').screenshot({ path: '.artifacts/download-mirror-admin.png' });
+  await provider.selectOption('baidu');
+  await expect(url).toHaveValue('');
+  await provider.selectOption('');
+  await expect(url).toHaveCount(0);
+  await saveDraft(page);
+  expect((await storedWork(page, slug)).versions.every(version => !version.mirror)).toBe(true);
+});
+
 test('连续新增版本即可真实上传，文件关联独立且空版本号草稿可在刷新后保留', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   const sessions = watchUploadSessions(page);

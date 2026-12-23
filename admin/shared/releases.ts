@@ -1,4 +1,11 @@
 import type { Release } from './model';
+import { mirrorProviders, validMirror } from '../../src/content/download-mirrors';
+
+export function mirrorError(mirror: Release['mirror']): string | null {
+  if (!mirror) return null;
+  const name = mirrorProviders[mirror.provider].zh;
+  return validMirror(mirror) ? null : `请填写${name}的 HTTPS 分享链接，仅粘贴链接，不含分享文案。`;
+}
 
 // Version labels become part of immutable public object paths after publication.
 export const RELEASE_LABEL_PATTERN = '^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$';

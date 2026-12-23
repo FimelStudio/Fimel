@@ -5,6 +5,7 @@ import {Download,ChevronDown,ExternalLink} from 'lucide-react';
 import type {Project} from '../content/projects';
 import {formatProjectDate,localizedText,projectDownloadUrl} from '../content/projects';
 import {ProjectDownload} from './ProjectDownload';
+import {ReleaseDownload, type DownloadHandler} from './ReleaseDownload';
 import {fileSize} from '../content/releases';
 import type {DownloadFile,DownloadRelease} from '../content/releases';
 
@@ -39,14 +40,14 @@ function ExistingVersion({project,language,preview,onDownload}:{project:Project;
  </li>;
 }
 
-export function ProjectVersions({project,releases=[],notes,onDownload,preview=false,renderNotes}:{project:Project;releases?:DownloadRelease[];notes?:ReactNode;onDownload?:()=>void;preview?:boolean;renderNotes?:(text:string)=>ReactNode}){
+export function ProjectVersions({project,releases=[],notes,onDownload,preview=false,renderNotes}:{project:Project;releases?:DownloadRelease[];notes?:ReactNode;onDownload?:DownloadHandler;preview?:boolean;renderNotes?:(text:string)=>ReactNode}){
  const {i18n}=useTranslation();const language=i18n.resolvedLanguage??'zh';const labels=copy[language.split('-')[0]as keyof typeof copy]??copy.en;
  const fallbackLabels=fallbackCopy[language.split('-')[0]as keyof typeof fallbackCopy]??fallbackCopy.en;
  const available=releases.filter(r=>r.files.length);const [game,setGame]=useState(''),[loader,setLoader]=useState('');
  const [expanded,setExpanded]=useState<Set<string>>(new Set());
  const games=[...new Set(available.flatMap(r=>r.gameVersions))],loaders=[...new Set(available.flatMap(r=>r.loaders??[]))];
  const filtered=available.filter(r=>(!game||r.gameVersions.includes(game))&&(!loader||r.loaders?.includes(loader)));
- const download=(file:DownloadFile)=>preview?<button type="button" disabled title={labels.preview} className={action}><Download size={16} aria-hidden/>{labels.download}</button>:<a href={file.publicUrl} download onClick={onDownload} className={action}><Download size={16} aria-hidden/>{labels.download}</a>;
+ const download=(release:DownloadRelease,file:DownloadFile)=>preview?<button type="button" disabled title={labels.preview} className={action}><Download size={16} aria-hidden/>{labels.download}</button>:<ReleaseDownload href={file.publicUrl} mirror={release.mirror} onDownload={onDownload} className={action}/>;
  const existing=!available.length&&!!(projectDownloadUrl(project)||project.latestReleaseRepo||project.store||project.releasePage);
  return <section className="project-versions space-y-5" aria-label={labels.title} onClickCapture={preview?event=>{if((event.target as HTMLElement).closest('a'))event.preventDefault();}:undefined}>
   <div className="flex flex-wrap items-end gap-3"><h2 className="mr-auto basis-full text-xl font-bold tracking-tight sm:basis-auto">{labels.title}<span className="ml-3 text-sm font-normal text-gray-600 dark:text-content-muted">{available.length||Number(existing)}</span></h2>
@@ -54,14 +55,14 @@ export function ProjectVersions({project,releases=[],notes,onDownload,preview=fa
    {available.length>1&&loaders.length>1&&<label className="grid gap-1 text-xs text-gray-600 dark:text-content-muted">{labels.loader}<select className="min-h-10 max-w-full rounded-sm border border-line bg-canvas px-3 text-sm text-content" value={loader} onChange={e=>setLoader(e.target.value)}><option value="">{labels.all}</option>{loaders.map(v=><option key={v}>{v}</option>)}</select></label>}
   </div>
   {(available.length>1||available.some(release=>release.files.length>1))&&<p className="text-sm text-gray-600 dark:text-content-muted">{labels.choose}</p>}
-  {(available.length>0||existing)&&<ul className="divide-y divide-line border-y border-line">{existing&&<ExistingVersion project={project} language={language} preview={preview} onDownload={onDownload}/>}{filtered.map(release=>{const primary=release.files.find(f=>f.primary)??release.files[0];const changelog=localizedText(release.changelog,language);return <li key={release.id} className="version-row py-5 sm:py-6">
+  {(available.length>0||existing)&&<ul className="divide-y divide-line border-y border-line">{existing&&<ExistingVersion project={project} language={language} preview={preview} onDownload={()=>onDownload?.('direct')}/>}{filtered.map(release=>{const primary=release.files.find(f=>f.primary)??release.files[0];const changelog=localizedText(release.changelog,language);return <li key={release.id} className="version-row py-5 sm:py-6">
    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_auto] sm:items-center">
     <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="text-base font-bold">{release.label}</h3>{release.id===available[0].id&&<span className="rounded-sm bg-diamond/10 px-2 py-1 text-[11px] font-semibold text-[#007d7e] dark:text-diamond">{labels.latest}</span>}</div><p className="mt-2 break-all text-xs text-gray-600 dark:text-content-muted">{primary.displayName??primary.name}</p><p className="mt-1 text-xs text-gray-600 dark:text-content-muted">{fileSize(primary.size)} · {labels.published} <time dateTime={release.date}>{formatProjectDate(release.date,language,release.date)}</time></p></div>
     <div className="col-span-2 row-start-2 min-w-0 space-y-2 text-xs sm:col-span-1 sm:col-start-2 sm:row-start-1"><div className="flex flex-wrap gap-1.5">{[...release.gameVersions,...release.loaders??[]].map((value,i)=><span className="rounded-sm border border-line px-2 py-1" key={`${i}-${value}`}>{value}</span>)}</div><p className="break-words text-gray-600 dark:text-content-muted">{(release.platforms?.length?release.platforms:project.platform).join(' / ')}</p></div>
-    <div className="col-start-2 row-start-1 sm:col-start-3">{download(primary)}</div>
+    <div className="col-start-2 row-start-1 sm:col-start-3">{download(release,primary)}</div>
    </div>
    <details className="mt-4 text-sm" onToggle={event=>{const open=event.currentTarget.open;setExpanded(previous=>{const next=new Set(previous);if(open)next.add(release.id);else next.delete(release.id);return next;});}}><summary className="hover-target inline-flex min-h-9 cursor-pointer items-center gap-2 text-gray-600 hover:text-obsidian dark:text-content-muted dark:hover:text-content"><ChevronDown size={14} aria-hidden/>{labels.files} <span className="text-xs">({release.files.length})</span></summary><div className="mt-3 space-y-5 rounded-sm border border-line bg-surface p-4">
-    {release.files.map(file=><div key={file.id} className="min-w-0 space-y-2"><div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><p className="break-all text-sm font-semibold">{file.displayName??file.name}</p><p className="text-xs text-gray-600 dark:text-content-muted">{fileSize(file.size)}{file.id===primary.id?` · ${labels.recommended}`:''}</p></div>{file.id!==primary.id&&download(file)}</div><details className="text-xs text-gray-600 dark:text-content-muted"><summary className="hover-target min-h-8 cursor-pointer">{labels.checksum}</summary><code className="block break-all py-2">{file.sha256}</code></details></div>)}
+    {release.files.map(file=><div key={file.id} className="min-w-0 space-y-2"><div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><p className="break-all text-sm font-semibold">{file.displayName??file.name}</p><p className="text-xs text-gray-600 dark:text-content-muted">{fileSize(file.size)}{file.id===primary.id?` · ${labels.recommended}`:''}</p></div>{file.id!==primary.id&&download(release,file)}</div><details className="text-xs text-gray-600 dark:text-content-muted"><summary className="hover-target min-h-8 cursor-pointer">{labels.checksum}</summary><code className="block break-all py-2">{file.sha256}</code></details></div>)}
     {changelog&&expanded.has(release.id)&&<div className="border-t border-line pt-4"><h4 className="mb-3 text-sm font-semibold">{labels.notes}</h4>{renderNotes?.(changelog)??<p className="whitespace-pre-wrap">{changelog}</p>}</div>}
    </div></details>
   </li>;})}</ul>}

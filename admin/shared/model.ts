@@ -1,5 +1,6 @@
 import type { Project, ProjectTab, LocalizedText } from '../../src/content/projects';
 import type { SiteContent } from '../../src/content/site-content';
+import type { DownloadMirror } from '../../src/content/download-mirrors';
 
 export const PUBLIC_ORIGIN = 'https://download.studiofimel.com';
 export const PART_SIZE = 16 * 1024 * 1024;
@@ -13,7 +14,7 @@ export type Asset = {
 };
 export type Release = {
   id: string; label: string; date: string; gameVersions: string[]; loaders?: string[]; platforms?: string[];
-  status: 'draft' | 'released'; changelog: LocalizedText; files: Asset[];
+  status: 'draft' | 'released'; changelog: LocalizedText; files: Asset[]; mirror?: DownloadMirror;
 };
 export type Work = {
   id: string; project: Project; workflow: 'draft' | 'ready' | 'archived'; order: number;

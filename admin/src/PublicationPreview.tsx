@@ -7,6 +7,7 @@ import { ProjectDownloads } from '../../src/components/ProjectDownloads';
 import { ProjectVersions } from '../../src/components/ProjectVersions';
 import { ProjectRepository } from '../../src/components/ProjectRepository';
 import { releaseProject } from '../../src/content/releases';
+import { mirrorProviders, validMirror } from '../../src/content/download-mirrors';
 import type { DownloadRelease } from '../../src/content/releases';
 import type { Work, Locale } from '../shared/model';
 import { LOCALES } from '../shared/model';
@@ -42,6 +43,8 @@ export function PublicationPreview({ work, before, busy, phase, publishError, on
   const names:Record<string,string>={title:'作品名称',summary:'简介',platform:'平台',version:'版本',size:'文件大小',image:'封面',featuredImage:'精选封图',status:'发行状态',tags:'标签',creators:'作者',repository:'项目仓库',published:'首次发布日期',updated:'上次更新'};
   const changes=previous?[...new Set([...Object.keys(previous),...Object.keys(work.project),'published'])].filter(key=>key!=='content'&&!(key==='image'&&work.coverId)&&(key==='published'?stable(draftPublished)!==stable(previousPublished):stable(work.project[key as keyof Project])!==stable(previous[key as keyof Project]))).map(key=>names[key]??key):['新作品'];
   if(work.coverId)changes.push('上传封面（请在预览中核对）');
+  const mirrors = (versions: DownloadRelease[]) => versions.filter(v => validMirror(v.mirror)).map(v => [v.id, v.mirror]);
+  if (published && stable(mirrors(previewReleases(work))) !== stable(mirrors(published.releases))) changes.push('网盘下载设置');
   if(work.featuredCoverId)changes.push('精选封图（请在预览中核对）');
   else if(previous?.featuredImage&&!work.project.featuredImage)changes.push('清除精选封图（沿用作品封面）');
   const bodyChanges=published?.markdown?(['description','changelog','versions'] as const).flatMap(key=>LOCALES.filter(l=>work.markdown[key][l]!==published.markdown?.[key][l]).map(l=>`${label[key]} · ${l}`)):[];
@@ -52,6 +55,9 @@ export function PublicationPreview({ work, before, busy, phase, publishError, on
     {error&&<p role="alert" className="error">{error}，无法核对旧正文；当前草稿预览仍可使用。</p>}
     {!!published?.unavailable?.length&&<p className="notice">部分历史正文无法读取，差异可能不完整：{published.unavailable.join('、')}</p>}
     <details className="publication-changes" open><summary>本次变化</summary><p>{changes.length?changes.join('、'):'作品元数据未改动。'}</p><p>{bodyChanges.length?`正文需核对：${bodyChanges.join('、')}（旧正文中的图片地址可能已转换，请结合预览比较）`:'正文加载完成后可比较当前官网和草稿。'}</p><p>本次公开 {releases.length} 个已登记发行版本、{releases.reduce((sum,r)=>sum+r.files.length,0)} 个文件。未发行版本保持私有。{!releases.some(r=>r.files.length)&&source&&(projectDownloadUrl(source)||source.latestReleaseRepo||source.store||source.releasePage)?'既有下载或平台入口继续保留，并在版本列表显示。':''}</p></details>
+    {releases.map(({ id, label, mirror }) => validMirror(mirror) && <p key={id} className="hint break-all">
+      {label} · {mirrorProviders[mirror.provider].zh} · {mirror.url}
+    </p>)}
     {published?.markdown&&<TextChanges before={localizedText(published.markdown[tab],locale)} after={localizedText(work.markdown[tab],locale)}/>}
     <I18nextProvider i18n={previewI18n}><div className={`publication-canvas ${device==='mobile'?'is-mobile':''}`} onClickCapture={event=>{if((event.target as HTMLElement).closest('a'))event.preventDefault();}}>
       {project&&display?<article className="publication-article"><header className="publication-heading"><img src={cover?assetUrl(cover):undefined} alt="封面预览"/><div><h1>{display.title}</h1><p>{display.summary}</p><small>{project.platform.join(' / ')} · {project.status==='released'?'已发行':project.status==='development'?'制作中':'计划中'}</small></div></header>

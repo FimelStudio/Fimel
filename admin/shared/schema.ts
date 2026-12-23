@@ -1,6 +1,7 @@
 import catalogueSchema from '../../public/works/catalogue.schema.json';
 import { MAX_FILE_SIZE } from './model';
 import { RELEASE_LABEL_PATTERN } from './releases';
+import { mirrorProviders, mirrorUrlLimit } from '../../src/content/download-mirrors';
 
 const text = { type: 'string', maxLength: 200_000 };
 const localized = { anyOf: [text, { type: 'object', properties: { zh: text, en: text, ja: text }, minProperties: 1, additionalProperties: false }] };
@@ -32,6 +33,9 @@ const schema = {
             gameVersions: { type: 'array', maxItems: 30, items: { type: 'string', maxLength: 80 } }, status: { enum: ['draft', 'released'] },
             loaders: { type: 'array', maxItems: 30, items: { type: 'string', maxLength: 80 } }, platforms: { type: 'array', maxItems: 30, items: { type: 'string', maxLength: 80 } },
             changelog: localized, files: { type: 'array', maxItems: 30, items: asset },
+            mirror: { type: 'object', additionalProperties: false, required: ['provider', 'url'], properties: {
+              provider: { enum: Object.keys(mirrorProviders) }, url: { type: 'string', maxLength: mirrorUrlLimit },
+            } },
           },
           allOf: [{ if: { properties: { status: { const: 'released' } } }, then: { properties: { label: { minLength: 1 } } } }],
         } },

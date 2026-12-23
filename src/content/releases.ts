@@ -1,7 +1,8 @@
 import type { Project, LocalizedText } from './projects';
+import { validMirror, type DownloadMirror } from './download-mirrors';
 
 export type DownloadFile = { id: string; name: string; displayName?: string; size: number; sha256: string; mime: string; publicUrl: string; primary?: boolean };
-export type DownloadRelease = { id: string; label: string; date: string; gameVersions: string[]; loaders?: string[]; platforms?: string[]; status: 'released'; changelog?:LocalizedText; files: DownloadFile[] };
+export type DownloadRelease = { id: string; label: string; date: string; gameVersions: string[]; loaders?: string[]; platforms?: string[]; status: 'released'; changelog?:LocalizedText; files: DownloadFile[]; mirror?: DownloadMirror };
 
 export function earliestReleaseDate(releases: readonly { status: string; date: string; files: readonly unknown[] }[]): string | undefined {
   return releases.filter(release => {
@@ -46,7 +47,9 @@ export function parseReleases(value: unknown, projects: Project[]): Record<strin
         fileIds.add(f.id);
       }
     }
-    output[project.slug] = versions;
+    // A missing or broken optional mirror must not disable the verified file.
+    output[project.slug] = versions.map(version => version.mirror === undefined || validMirror(version.mirror)
+      ? version : { ...version, mirror: undefined });
   }
   return output;
 }
