@@ -76,6 +76,9 @@
             "mods"
           ]
         },
+        "assetType": {
+          "enum": ["bedrock", "java", "datapacks", "tools", "mods"]
+        },
         "title": {
           "$ref": "#/$defs/localizedText"
         },

@@ -9,7 +9,7 @@ export const sameWork = (a: Work | null | undefined, b: Work | null | undefined)
 export const sameWorkContent = (a: Work, b: Work) => sameWork({ ...a, updatedAt: '' }, { ...b, updatedAt: '' });
 export function publicationPayload(work: Work) {
   const referenced = referencedImages(work.markdown);
-  return { project: work.project, order: work.order, markdown: work.markdown, coverId: work.coverId, ...(work.featuredCoverId ? { featuredCoverId: work.featuredCoverId } : {}),
+  return { project: work.project, order: work.fingerprintOrder ?? work.order, markdown: work.markdown, coverId: work.coverId, ...(work.featuredCoverId ? { featuredCoverId: work.featuredCoverId } : {}),
     gallery: work.gallery.filter(a => a.id === work.coverId || a.id === work.featuredCoverId || referenced.has(a.id)), versions: work.versions.filter(v => v.status === 'released') };
 }
 export async function publicationFingerprint(work: Work) {

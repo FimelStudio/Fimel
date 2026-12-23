@@ -12,6 +12,8 @@ export type LocalizedText = string | { zh?: string; en?: string; ja?: string };
 export interface Project {
   slug: string;
   type: ProjectType;
+  /** Original file directory, retained when the display category changes. */
+  assetType?: ProjectType;
   title: LocalizedText;
   summary?: LocalizedText;
   tags: ProjectTag[];
@@ -94,7 +96,8 @@ export function parseCatalogue(value: unknown): Project[] {
   for (const entry of value.projects) {
     if (!entry || typeof entry !== 'object' || typeof entry.slug !== 'string' ||
       !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.slug) || slugs.has(entry.slug) ||
-      !PROJECT_TYPES.includes(entry.type) || !validLocalizedText(entry.title) || !localizedText(entry.title, 'zh').trim() || typeof entry.image !== 'string' ||
+      !PROJECT_TYPES.includes(entry.type) || (entry.assetType !== undefined && !PROJECT_TYPES.includes(entry.assetType)) ||
+      !validLocalizedText(entry.title) || !localizedText(entry.title, 'zh').trim() || typeof entry.image !== 'string' ||
       (entry.summary !== undefined && !validLocalizedText(entry.summary)) ||
       (entry.featuredImage !== undefined && (typeof entry.featuredImage !== 'string' || !entry.featuredImage.trim() || !validImagePath(entry.featuredImage))) ||
       !['released', 'development', 'planned'].includes(entry.status) ||
@@ -105,7 +108,7 @@ export function parseCatalogue(value: unknown): Project[] {
       (entry.translations !== undefined && (!entry.translations || typeof entry.translations !== 'object' || Object.entries(entry.translations).some(([key, text]) => !['title', 'summary'].includes(key) || typeof text !== 'string'))) ||
       !Array.isArray(entry.tags) || entry.tags.length > 4 || new Set(entry.tags).size !== entry.tags.length ||
       (entry.downloadUrl !== undefined && (typeof entry.downloadUrl !== 'string' ||
-        !entry.downloadUrl.startsWith(`https://download.studiofimel.com/works/${entry.type}/${entry.slug}/`))) ||
+        !entry.downloadUrl.startsWith(`https://download.studiofimel.com/works/${entry.assetType ?? entry.type}/${entry.slug}/`))) ||
       entry.tags.some((tag: unknown) => typeof tag !== 'string' || !Object.hasOwn(projectTags, tag))) {
       throw new Error('Invalid project record in work catalogue.');
     }

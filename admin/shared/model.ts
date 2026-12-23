@@ -18,6 +18,8 @@ export type Release = {
 };
 export type Work = {
   id: string; project: Project; workflow: 'draft' | 'ready' | 'archived'; order: number;
+  /** Preserve the order component of pre-existing content fingerprints across independent ranking changes. */
+  fingerprintOrder?: number;
   markdown: Record<ProjectTab, Partial<Record<Locale, string>>>;
   gallery: Asset[]; coverId?: string; featuredCoverId?: string; versions: Release[];
   createdAt: string; updatedAt: string; legacy?: Project;

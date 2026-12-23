@@ -43,7 +43,7 @@ export function parseReleases(value: unknown, projects: Project[]): Record<strin
           typeof f.publicUrl !== 'string' || 'privateKey' in f) throw Error('Invalid release file.');
         const url = new URL(f.publicUrl);
         if (url.origin !== 'https://download.studiofimel.com' || url.username || url.password || url.search || url.hash ||
-          !url.pathname.startsWith(`/works/${project.type}/${project.slug}/`)) throw Error('Invalid release download URL.');
+          !url.pathname.startsWith(`/works/${project.assetType ?? project.type}/${project.slug}/`)) throw Error('Invalid release download URL.');
         fileIds.add(f.id);
       }
     }

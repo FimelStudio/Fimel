@@ -40,8 +40,8 @@ export function PublicationPreview({ work, before, busy, phase, publishError, on
   const rawText=localizedText(markdown?.[tab],locale);
   const text=rawText;
   const label={description:'详情',changelog:'更新日志',versions:'版本'};
-  const names:Record<string,string>={title:'作品名称',summary:'简介',platform:'平台',version:'版本',size:'文件大小',image:'封面',featuredImage:'精选封图',status:'发行状态',tags:'标签',creators:'作者',repository:'项目仓库',published:'首次发布日期',updated:'上次更新'};
-  const changes=previous?[...new Set([...Object.keys(previous),...Object.keys(work.project),'published'])].filter(key=>key!=='content'&&!(key==='image'&&work.coverId)&&(key==='published'?stable(draftPublished)!==stable(previousPublished):stable(work.project[key as keyof Project])!==stable(previous[key as keyof Project]))).map(key=>names[key]??key):['新作品'];
+  const names:Record<string,string>={type:'分类',title:'作品名称',summary:'简介',platform:'平台',version:'版本',size:'文件大小',image:'封面',featuredImage:'精选封图',status:'发行状态',tags:'标签',creators:'作者',repository:'项目仓库',published:'首次发布日期',updated:'上次更新'};
+  const changes=previous?[...new Set([...Object.keys(previous),...Object.keys(work.project),'published'])].filter(key=>key!=='content'&&key!=='assetType'&&!(key==='image'&&work.coverId)&&(key==='published'?stable(draftPublished)!==stable(previousPublished):stable(work.project[key as keyof Project])!==stable(previous[key as keyof Project]))).map(key=>names[key]??key):['新作品'];
   if(work.coverId)changes.push('上传封面（请在预览中核对）');
   const mirrors = (versions: DownloadRelease[]) => versions.filter(v => validMirror(v.mirror)).map(v => [v.id, v.mirror]);
   if (published && stable(mirrors(previewReleases(work))) !== stable(mirrors(published.releases))) changes.push('网盘下载设置');

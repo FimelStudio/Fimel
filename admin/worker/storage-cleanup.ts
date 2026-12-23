@@ -101,7 +101,7 @@ function references(scan: StorageScan, value: unknown, depth = 0): void {
 }
 function protectAsset(scan: StorageScan, work: Work, asset: Asset, label?: string) {
   if (asset.privateKey) protect(scan,'private',asset.privateKey);
-  protect(scan,'public',`${label === undefined?'images':'works'}/${work.project.type}/${work.project.slug}/${label === undefined?asset.id:label+'-'+asset.id}/${asset.name}`);
+  protect(scan,'public',`${label === undefined?'images':'works'}/${work.project.assetType ?? work.project.type}/${work.project.slug}/${label === undefined?asset.id:label+'-'+asset.id}/${asset.name}`);
 }
 async function rootStep(env:StorageEnv,scan:StorageScan){
   const index=scan.rootRead??0;

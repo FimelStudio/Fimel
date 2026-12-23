@@ -9,6 +9,8 @@ import { publicationFingerprint, mergeWork } from '../shared/revisions';
 import { removeImage } from '../shared/image-usage';
 import { validateLibrary } from '../shared/validation';
 import { parseCatalogue } from '../../src/content/projects';
+import { parseReleases } from '../../src/content/releases';
+import { activeWorks } from '../shared/library-order';
 
 let runtime: Miniflare;
 before(async () => {
@@ -109,4 +111,79 @@ test('作品库备份恢复保留精选选择且不隐式发布，未验证的�
   const fake = await save(latest, { ...cleared, project: { ...cleared.project, featuredImage: fakeUrl } });
   const rejected = await publish(fake); assert.equal(rejected.status, 422); assert.match(await rejected.text(), /未完成验证/);
   assert.equal((await state()).publicEtag, before.publicEtag);
+});
+
+test('多次改分类和整库保存保留原下载、封面、精选图，官网能解析且 slug 固定',async()=>{
+  const work = await fixture();
+  const slug = work.project.slug;
+  work.project.type = 'mods';
+  work.coverId = work.gallery[0].id;
+  work.featuredCoverId = work.gallery[1].id;
+  const url = 'https://download.studiofimel.com/works/mods/'+slug+'/1.0/test.zip';
+  await (await runtime.getR2Bucket('PUBLIC')).put(new URL(url).pathname.slice(1),'fixture');
+  work.project.downloadUrl = url;
+  work.versions = [{id:'one',label:'1.0',status:'released',date:'2026-12-01',gameVersions:[],changelog:'说明',
+    files:[{id:'file',publicUrl:url,sha256:'b'.repeat(64),name:'test.zip',size:7,mime:'application/zip'}]}];
+  const first = await save(null,work);
+  assert.equal((await publish(first)).status,200);
+  const original = (await state()).public.projects.find(p=>p.slug===slug)!;
+  const changed = await save(first,{...first,project:{...first.project,type:'tools'}});
+  assert.equal(changed.project.assetType,'mods');
+  assert.equal((await state()).public.projects.find(p=>p.slug===slug)?.type,'mods');
+  const all = await state();
+  all.library.works.find(w=>w.id===work.id)!.project.type='datapacks';
+  const put = await request('library','PUT',all.library,{'If-Match':all.etag});
+  assert.equal(put.status,200,await put.text());
+  const published = await publish(changed);
+  assert.equal(published.status,200,await published.text());
+  const manifest = (await state()).public;
+  const parsed = parseCatalogue(manifest);
+  const actual = parsed.find(p=>p.slug===slug)!;
+  assert.equal(actual.type,'datapacks');
+  assert.equal(actual.image, original.image);
+  assert.equal(actual.featuredImage, original.featuredImage);
+  assert.equal(actual.downloadUrl,url);
+  assert.equal(parseReleases(manifest,parsed)[slug][0].files[0].publicUrl,url);
+  const restored = await save(all.library.works.find(w=>w.id===work.id)!,first);
+  assert.equal(restored.project.assetType,undefined);
+  assert.equal((await request('works/'+work.id,'PUT',{base:restored,work:{...restored,project:{...restored.project,slug:'new-slug'}}})).status,422);
+});
+
+test('批量排序拒绝冲突、重复或缺失 ID，保留归档与未发布修改，单独同步时只移动公开条目',async()=>{
+  const archived = await fixture();
+  archived.workflow = 'archived';
+  await save(null,archived);
+  const draft = await save(null,await fixture());
+  const first = await save(null,await fixture());
+  const second = await save(null,await fixture());
+  for(const work of [first,second])assert.equal((await publish(work)).status,200);
+  await save(first,{...first,project:{...first.project,title:'不可提前公开的名称'}});
+  const old = await state();
+  const ids = activeWorks(old.library.works).map(w=>w.id).reverse();
+  const endpoint = 'library/order';
+  const headers = {'If-Match':old.etag};
+  for(const invalid of [ids.slice(1),[ids[1],...ids.slice(1)],[archived.id,...ids.slice(1)]]){
+    assert.equal((await request(endpoint,'PUT',{ids:invalid},headers)).status,422);
+  }
+  assert.equal((await request(endpoint,'PUT',{ids},{...headers,'x-local-test-anonymous':'1'})).status,401);
+  const saved = await request(endpoint,'PUT',{ids},headers);
+  assert.equal(saved.status,200,await saved.text());
+  const current = await state();
+  assert.deepEqual(current.public,old.public);
+  assert.deepEqual(activeWorks(current.library.works).map(w=>w.id),ids);
+  assert.deepEqual(current.library.works.find(w=>w.id===archived.id),old.library.works.find(w=>w.id===archived.id));
+  const synced = current.library.works.find(w=>w.id===second.id)!;
+  assert.equal(await publicationFingerprint(synced),old.public.publicationStates![second.project.slug].fingerprint);
+  assert.notEqual(await publicationFingerprint(current.library.works.find(w=>w.id===first.id)!),old.public.publicationStates![first.project.slug].fingerprint);
+  assert.equal((await request(endpoint,'PUT',{ids},headers)).status,409);
+  assert.equal((await request(endpoint,'POST',{ids},{'If-Match':current.etag,'X-Public-ETag':'"stale"'})).status,409);
+  const published = await request(endpoint,'POST',{ids},{'If-Match':current.etag,'X-Public-ETag':current.publicEtag});
+  assert.equal(published.status,200,await published.text());
+  const after = await state();
+  assert.equal(after.etag,current.etag);
+  assert.ok(!after.public.projects.some(p=>p.slug===draft.project.slug));
+  const slugs = after.public.projects.map(p=>p.slug);
+  assert.ok(slugs.indexOf(second.project.slug)<slugs.indexOf(first.project.slug));
+  assert.deepEqual({...after.public,publicationId:old.public.publicationId,projects:old.public.projects},old.public);
+  for(const project of after.public.projects)assert.deepEqual(project,old.public.projects.find(p=>p.slug===project.slug));
 });

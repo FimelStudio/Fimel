@@ -8,7 +8,7 @@ const excluded = new Set();
 for (const project of catalogue.projects) {
   if (!project.downloadUrl) continue;
   const url = new URL(project.downloadUrl);
-  if (url.origin !== 'https://download.studiofimel.com' || !url.pathname.startsWith(`/works/${project.type}/${project.slug}/`)) {
+  if (url.origin !== 'https://download.studiofimel.com' || !url.pathname.startsWith(`/works/${project.assetType ?? project.type}/${project.slug}/`)) {
     throw new Error(`Invalid R2 download URL: ${project.slug}`);
   }
   for (const legacy of [project.download, project.fallbackDownload]) {

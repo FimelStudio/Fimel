@@ -62,7 +62,7 @@ for (const project of catalogue.projects) {
   if (project.downloadUrl !== undefined) {
     assert(typeof project.downloadUrl === 'string', `${label}.downloadUrl needs an HTTPS string.`);
     const url = new URL(project.downloadUrl);
-    const prefix = `/works/${project.type}/${project.slug}/`;
+    const prefix = `/works/${project.assetType ?? project.type}/${project.slug}/`;
     assert(url.protocol === 'https:' && url.hostname === 'download.studiofimel.com' && !url.port && !url.username && !url.password && !url.search && !url.hash,
       `${label}.downloadUrl must use the public R2 download domain without credentials/query/fragment.`);
     assert(url.pathname.startsWith(prefix) && url.pathname.slice(prefix.length).split('/').length === 2,

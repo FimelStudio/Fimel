@@ -64,7 +64,7 @@ function checkLibrary(value: unknown, boundedRequestBody: boolean, localEdits: b
       if (['store', 'repository', 'issues', 'releasePage', 'downloadUrl'].includes(key) && typeof url === 'string' && !safeUrl(url)) errors.push(`${p.slug} ${key} 地址不安全。`);
     }
     if (p.creators.some(c => c.url && !safeUrl(c.url)) || p.source && !safeUrl(p.source.url)) errors.push(`${p.slug} 作者/来源链接不安全。`);
-    if (p.downloadUrl && (!p.downloadUrl.startsWith(`${PUBLIC_ORIGIN}/works/${p.type}/${p.slug}/`) || /[?#]/.test(p.downloadUrl))) errors.push(`${p.slug} 下载路径不匹配。`);
+    if (p.downloadUrl && (!p.downloadUrl.startsWith(`${PUBLIC_ORIGIN}/works/${p.assetType ?? p.type}/${p.slug}/`) || /[?#]/.test(p.downloadUrl))) errors.push(`${p.slug} 下载路径不匹配。`);
     for (const tab of Object.values(p.content)) for (const path of typeof tab === 'string' ? [tab] : Object.values(tab ?? {})) if (!safeUrl(path, true)) errors.push(`${p.slug} 正文路径不安全。`);
     const versionIds = new Set<string>(), labels = new Set<string>(), assetIds = new Set<string>();
     if(work.gallery.length+work.versions.reduce((sum,v)=>sum+v.files.length,0)>250)errors.push(`${p.slug} 单个作品最多关联 250 个资源文件。`);

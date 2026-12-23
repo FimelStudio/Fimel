@@ -12,6 +12,7 @@ import type { AuditedSource } from './audit';
 import { metrics } from './analytics';
 import type { AnalyticsSecrets } from './analytics';
 import { saveWork } from './work-save';
+import { orderRoute } from './library-order';
 import { publishedPreview } from './published-preview';
 import { siteRoute, SITE_KEY } from './site-content';
 import { siteContentErrors } from '../../src/content/site-content';
@@ -111,6 +112,9 @@ async function route(request: Request, env: AdminEnv, email: string, source?:Aud
     const object = await env.PRIVATE.get(upload.asset.privateKey); if (!object) throw new ApiError(404, '图片不存在。');
     return new Response(object.body, { headers: { 'Content-Type': upload.mime, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(upload.mime === 'image/svg+xml' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" } : {}) } });
   }
+  if (path[0] === 'library' && path[1] === 'order' && path.length === 2 && source && (method === 'PUT' || method === 'POST')) {
+    return orderRoute(request, env.PRIVATE, env.PUBLIC, source);
+  }
   if (path[0] === 'library' && path.length === 1) {
     const state = source?.library ?? await libraryState(env.PRIVATE);
     if (method === 'GET') { const published = await publicState(env.PUBLIC); return json({ library: state.value, public: published.value, publicEtag: published.etag }, 200, state.etag); }
@@ -124,7 +128,7 @@ async function route(request: Request, env: AdminEnv, email: string, source?:Aud
       for (const old of state.value.works) {
         const current = value.works.find(w => w.id === old.id);
         if (!current) throw new ApiError(422, '不支持永久删除作品，请归档。');
-        if (old.project.slug !== current.project.slug || old.project.type !== current.project.type) throw new ApiError(422, '已有作品 slug 和分类保持稳定，避免历史地址失效。');
+        if (old.project.slug !== current.project.slug) throw new ApiError(422, '已有作品的 slug 不能更改，避免历史地址失效。');
       }
       await backup(env.PRIVATE, state.value, 'library');
       const result = await putJson(env.PRIVATE, LIBRARY_KEY, value, state.etag);
@@ -152,10 +156,14 @@ async function route(request: Request, env: AdminEnv, email: string, source?:Aud
         if(upload?.workId===work.id&&Date.parse(upload.expiresAt)>Date.now())throw new ApiError(409,'此作品仍有未完成上传，请完成或取消会话后再发布。');
       }
       const prepared = await publishedWork(work, env.PRIVATE, env.PUBLIC, publicationId, existingPublishedDate);
-      after.projects.push(prepared.project); after.releases[slug] = prepared.releases;
+      // Editing one work must not implicitly publish a separate library reorder.
+      const index = published.value.projects.findIndex(p => p.slug === slug);
+      const ranks = new Map(state.value.works.map(w => [w.project.slug, w.order]));
+      const position = index >= 0 ? index : after.projects.findIndex(p => (ranks.get(p.slug) ?? 0) > work.order);
+      after.projects.splice(position < 0 ? after.projects.length : position, 0, prepared.project);
+      after.releases[slug] = prepared.releases;
       after.publicationStates ??= {};
       after.publicationStates[slug] = { fingerprint: await publicationFingerprint(work), publishedAt: new Date().toISOString(), savedAt: work.updatedAt };
-      after.projects.sort((a,b) => (state.value.works.find(w => w.project.slug === a.slug)?.order ?? 0) - (state.value.works.find(w => w.project.slug === b.slug)?.order ?? 0));
     } else { delete after.releases[slug]; if (after.publicationStates) delete after.publicationStates[slug]; }
     const latestSource=await env.PRIVATE.head(LIBRARY_KEY);
     if(latestSource?.httpEtag!==state.etag)throw new ApiError(409,'发布期间草稿已被修改，请重新加载后重试。');

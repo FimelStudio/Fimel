@@ -1,4 +1,5 @@
 import type { Work } from '../shared/model';
+import { withAssetDirectory } from '../shared/library-order';
 import { validateLibrary } from '../shared/validation';
 import { sameWork, sameWorkContent, mergeWork } from '../shared/revisions';
 import { ApiError, json, putJson, readJson } from './http';
@@ -8,6 +9,9 @@ export async function saveWork(request: Request, priv: R2Bucket, pub: R2Bucket, 
   const input = await readJson(request,8_000_000) as { base?: Work | null; work?: Work };
   if (!input || !Object.hasOwn(input, 'base') || input.base !== null && validateLibrary({ schemaVersion: 1, works: [input.base] }).length ||
     !input.work || input.work.id !== id || input.base && input.base.id !== id) throw new ApiError(422, '作品保存请求无效，请重新加载后重试。');
+  if (input.base && input.work.project && typeof input.work.project === 'object' && !Array.isArray(input.work.project)) {
+    input.work.project = withAssetDirectory(input.base.project, input.work.project);
+  }
   const errors = validateLibrary({ schemaVersion: 1, works: [input.work] }); if (errors.length) throw new ApiError(422, errors.join('\n'));
   const incoming = input.work;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -26,7 +30,8 @@ export async function saveWork(request: Request, priv: R2Bucket, pub: R2Bucket, 
         candidate = merged.work;
       } else return json({ error: '作品保存基线已改变，请核对最新内容。', conflict: { current, base: input.base, incoming, paths: ['作品记录'] } }, 409);
     }
-    if (current && (current.project.slug !== candidate.project.slug || current.project.type !== candidate.project.type)) throw new ApiError(422, '已有作品 slug 和分类保持稳定，避免历史地址失效。');
+    if (current && current.project.slug !== candidate.project.slug) throw new ApiError(422, '已有作品的 slug 不能更改，避免历史地址失效。');
+    if (current) candidate = { ...candidate, project: withAssetDirectory(current.project, candidate.project), fingerprintOrder: current.fingerprintOrder };
     const published = await publicState(pub);
     if (candidate.workflow === 'archived' && published.value.projects.some(p => p.slug === candidate.project.slug)) throw new ApiError(422, '已公开作品请先下架，再归档。');
     candidate = { ...candidate, updatedAt: new Date().toISOString() };
