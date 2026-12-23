@@ -14,6 +14,7 @@ import { WorkDownloadMetric } from '../../components/WorkDownloadMetric';
 import { releaseProject } from '../../content/releases';
 import type { DownloadRelease } from '../../content/releases';
 import { recordWorkEvent } from '../../lib/work-events';
+import { siteLanguage } from '../../content/site-language';
 import { playUiTone, unlockAchievement } from '../../lib/fimel-experience';
 
 const ProjectMarkdown = lazy(() => import('../../components/ProjectMarkdown').then((module) => ({ default: module.ProjectMarkdown })));
@@ -78,7 +79,7 @@ function Detail({ project: source, releases, discordUrl }: { project: Project; r
   const secondaryButton = `${buttonBase} bg-white/80 dark:bg-surface-raised`;
 
   const trackDownload = (method: 'direct' | 'mirror' = 'direct') => {
-    recordWorkEvent(project.slug, 'download');
+    recordWorkEvent(project.slug, 'download', siteLanguage(language));
     if (project.downloadSlug) void recordDownload(project.downloadSlug);
     unlockAchievement('loot_collector');
     setDownloadAck(method);

@@ -1,3 +1,5 @@
+import type { WorkCounts } from '../../src/content/work-events';
+
 export type DomainDay = { date:string; host:string; requests:number; visits:number; bytes:number };
 export type MetricsFeed = {
   generatedAt:string; from:string; to:string; timeZone:'UTC';
@@ -5,6 +7,6 @@ export type MetricsFeed = {
   downloadDays:{date:string;requests:number;bytes:number}[];
   files:{date:string;path:string;slug:string;requests:number;bytes:number}[];
   filesTruncated:boolean;
-  workEvents?:{date:string;slug:string;views:number;downloadClicks:number}[];
+  workEvents?:(WorkCounts & {date:string;slug:string})[];
   workEventsAvailable?:boolean;
 };

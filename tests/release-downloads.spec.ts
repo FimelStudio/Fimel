@@ -25,6 +25,33 @@ async function fixture(page:Page,releases:DownloadRelease[],language='zh',theme=
 }
 
 const mirror = {provider:'quark' as const,url:'https://pan.quark.cn/s/demo?pwd=1234'};
+test('只在选定下载方式后按当前界面语言记一次，切换语言不重复记浏览', async ({page,context}) => {
+  const endpoint = 'http://127.0.0.1:5173/api/work-events';
+  const events: unknown[] = [];
+  const bundle = await build({entryPoints:['src/lib/work-events.ts'],bundle:true,write:false,format:'esm',define:{
+    'import.meta.env.VITE_WORK_EVENTS_URL':JSON.stringify(endpoint),'import.meta.env.DEV':'true','import.meta.env.PROD':'false',
+  }});
+  await page.route('**/src/lib/work-events.ts*', route => route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text}));
+  await page.route(endpoint, route => {
+    events.push(route.request().postDataJSON());
+    return route.fulfill({status:204,body:''});
+  });
+  const current = {...release(),mirror};
+  const header = await fixture(page,[current]);
+  await header.getByRole('button',{name:'下载',exact:true}).click();
+  await page.keyboard.press('Escape');
+  const slug = 'fimel-card';
+  await expect.poll(() => events).toEqual([{slug,kind:'view'}]);
+  await page.locator('[aria-controls="language-options"]').click();
+  await page.locator('#language-options [lang="ja"]').click();
+  await header.getByRole('button',{name:'ダウンロード',exact:true}).click();
+  await context.route(mirror.url,route=>route.fulfill({body:'mirror'}));
+  const popup = context.waitForEvent('page');
+  await page.getByRole('link',{name:'Quark Driveを使う'}).click();
+  await (await popup).close();
+  await expect.poll(() => events).toEqual([{slug,kind:'view'},{slug,kind:'download',language:'ja'}]);
+});
+
 for(const [locale,theme,download,title,direct,cloud,close] of [
   ['zh','light','下载','下载方式','直接下载','夸克网盘下载','关闭下载方式'],
   ['en','dark','Download','Download options','Direct download','Use Quark Drive','Close download options'],

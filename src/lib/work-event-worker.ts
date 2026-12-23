@@ -1,6 +1,7 @@
 import type { R2Bucket, RateLimit } from '@cloudflare/workers-types';
 import type { PublicWorkDownloads, WorkEventDay } from '../content/work-events';
 import { sumWorkEvents, workEventKey } from '../content/work-events';
+import { isSiteLanguage } from '../content/site-language';
 import { decodeHistoryCursor, encodeHistoryCursor, HISTORY_CURSOR_PATTERN } from './work-download-cursor';
 import { DOWNLOAD_CORRECTIONS_KEY, parseDownloadCorrections, type DownloadCorrection } from '../content/download-corrections';
 const origins=new Set(['https://studiofimel.com','https://www.studiofimel.com','https://fimelstudio.github.io']);
@@ -18,7 +19,10 @@ export async function collectWorkEvent(request:Request,bucket:R2Bucket|undefined
   let raw='';let size=0;const decoder=new TextDecoder();
   for(;;){const chunk=await reader.read();if(chunk.done)break;size+=chunk.value.byteLength;if(size>512){await reader.cancel();return new Response(null,{status:413,headers});}raw+=decoder.decode(chunk.value,{stream:true});}raw+=decoder.decode();
   let input:unknown;try{input=JSON.parse(raw);}catch{return new Response(null,{status:422,headers});}
-  if(!input||typeof input!=='object'||!('slug'in input)||typeof input.slug!=='string'||!/^[a-z0-9-]{1,80}$/.test(input.slug)||!('kind'in input)||!['view','download'].includes(String(input.kind))||Object.keys(input).some(k=>!['slug','kind'].includes(k)))return new Response(null,{status:422,headers});
+  if(!input||typeof input!=='object'||!('slug'in input)||typeof input.slug!=='string'||!/^[a-z0-9-]{1,80}$/.test(input.slug)||
+    !('kind'in input)||(input.kind!=='view'&&input.kind!=='download')||Object.keys(input).some(k=>!['slug','kind','language'].includes(k)))return new Response(null,{status:422,headers});
+  const language = 'language' in input ? input.language : undefined;
+  if (language !== undefined && (input.kind !== 'download' || !isSiteLanguage(language))) return new Response(null,{status:422,headers});
   try{
     const manifest=await bucket.get('data/works.json');if(!manifest)return new Response(null,{status:503,headers});
     const catalogue=await manifest.json<{projects:{slug:string;status:string;downloadUrl?:string;download?:string;latestReleaseRepo?:string;store?:string;releasePage?:string}[];releases?:Record<string,{status:string;files:unknown[]}[]>}>();
@@ -28,7 +32,16 @@ export async function collectWorkEvent(request:Request,bucket:R2Bucket|undefined
     const date=new Date().toISOString().slice(0,10),key=workEventKey(date);
     for(let retry=0;retry<5;retry++){
       const stored=await bucket.get(key);const day:WorkEventDay=stored?await stored.json():{date,works:{}};
-      const counts=Object.hasOwn(day.works,slug)?day.works[slug]:{views:0,downloadClicks:0};if(input.kind==='view')counts.views++;else counts.downloadClicks++;day.works[slug]=counts;
+      const counts=Object.hasOwn(day.works,slug)?day.works[slug]:{views:0,downloadClicks:0};
+      if (input.kind === 'view') counts.views++;
+      else {
+        counts.downloadClicks++;
+        if (language) {
+          counts.downloadLanguages ??= {};
+          counts.downloadLanguages[language] = (counts.downloadLanguages[language] ?? 0) + 1;
+        }
+      }
+      day.works[slug]=counts;
       const saved=await bucket.put(key,JSON.stringify(day),{onlyIf:stored?{etagMatches:stored.etag}:{etagDoesNotMatch:'*'},httpMetadata:{contentType:'application/json',cacheControl:'no-store'}});
       if(saved)return new Response(null,{status:204,headers});
     }
@@ -125,7 +138,7 @@ export async function workDownloadHistoryPage(request:Request,bucket:WorkDownloa
       for(const day of days){
         const events=Object.entries(day.works).filter(([slug])=>slugs.has(slug)).map(([slug,counts])=>{
           if(!counts||![counts.views,counts.downloadClicks].every(count=>Number.isSafeInteger(count)&&count>=0))throw Error('Invalid event count.');
-          return {slug,...counts};
+          return {slug, views:counts.views, downloadClicks:counts.downloadClicks};
         });
         for(const [slug,counts] of sumWorkEvents(events)){
           const correction=corrections.get(slug);

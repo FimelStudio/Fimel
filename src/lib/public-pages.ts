@@ -7,6 +7,7 @@ import { DOCS_MANIFEST_KEY, DOCS_MAX_BYTES, docsLocalizedText, parseDocsManifest
 import { parseSiteContent } from '../content/site-content';
 import { DOWNLOAD_ORIGIN, PUBLIC_ORIGIN, escapeHtml as e, publicMarkdown, publicUrl } from './public-markdown';
 import { unsafeUrlCharacters } from './public-routing';
+import { isSiteLanguage, requestLanguage } from '../content/site-language';
 
 type PageAssets = { fetch(request: Request): Promise<Response> };
 type PageEnvironment = { PUBLIC?: R2Bucket; ASSETS: PageAssets };
@@ -126,6 +127,7 @@ async function htmlResponse(request: Request, env: PageEnvironment, page: Page, 
       .replace('<div id="root"></div>', () => `<div id="root">${body}</div>`);
   }
   return new Response(request.method === 'HEAD' ? null : html, { status, headers: {
+    'Content-Language': locale, 'Vary': 'Accept-Language',
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
     ...(status !== 200 ? { 'X-Robots-Tag': 'noindex', ...(status === 503 ? { 'Retry-After': '60' } : {}) } : {}),
   } });
@@ -134,7 +136,8 @@ async function htmlResponse(request: Request, env: PageEnvironment, page: Page, 
 /** Published roots are checked on every request; removing a project never serves an old cached copy. */
 export async function publicPage(request: Request, env: PageEnvironment): Promise<Response> {
   if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
-  const url = new URL(request.url), locale: Locale = url.searchParams.get('lang') === 'en' ? 'en' : url.searchParams.get('lang') === 'ja' ? 'ja' : 'zh';
+  const url = new URL(request.url), explicit = url.searchParams.get('lang');
+  const locale = isSiteLanguage(explicit) ? explicit : requestLanguage(request.headers.get('Accept-Language'));
   const text = labels[locale], path = url.pathname;
   const tab = PROJECT_TABS.includes(url.searchParams.get('tab') as ProjectTab) ? url.searchParams.get('tab') as ProjectTab : 'description';
   const canonical = PUBLIC_ORIGIN + pathFor(path, locale, tab !== 'description' && path.startsWith('/works/') ? { tab } : undefined);

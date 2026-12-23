@@ -18,6 +18,7 @@ import { AchievementToast } from './components/AchievementToast';
 import { F3DebugOverlay } from './components/F3DebugOverlay';
 import { useProjectCatalogue } from './hooks/useProjectCatalogue';
 import { DEFAULT_SITE_CONTENT } from './content/site-content';
+import { isSiteLanguage } from './content/site-language';
 import { dismissCurrentToast, playUiTone, setCommandPaletteOpen, subscribeSceneCommands, unlockAchievement, useExperience } from './lib/fimel-experience';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -142,6 +143,12 @@ export const Layout: React.FC = () => {
     document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
     try { window.localStorage.setItem('fimel_theme', isDark ? 'dark' : 'light'); } catch { /* Storage may be disabled. */ }
   }, [isDark]);
+
+  useEffect(() => {
+    // Legacy hash links can open a different language without a page reload.
+    const requested = new URLSearchParams(location.search).get('lang');
+    if (isSiteLanguage(requested) && requested !== i18n.language) void i18n.changeLanguage(requested);
+  }, [location.search, i18n]);
 
   useEffect(() => {
     document.documentElement.lang = i18n.resolvedLanguage || i18n.language || 'zh';
@@ -366,6 +373,11 @@ export const Layout: React.FC = () => {
   const changeLanguage = (language: string) => {
     void i18n.changeLanguage(language);
     try { window.localStorage.setItem('fimel_user_lang', language); } catch { /* Storage may be disabled. */ }
+    const params = new URLSearchParams(location.search);
+    if (params.has('lang')) {
+      params.set('lang', language);
+      navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, { replace: true, state: location.state });
+    }
     setLangMenuOpen(false);
   };
 

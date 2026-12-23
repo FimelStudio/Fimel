@@ -1,11 +1,12 @@
 import {after,before,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
+import {sumWorkEvents, workEventKey, type WorkEventDay} from '../../src/content/work-events';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 let mf:Miniflare;
 before(async()=>{const bundle=await build({stdin:{contents:"import {collectWorkEvent} from './src/lib/work-event-worker';export default{fetch(request,env){return collectWorkEvent(request,env.PUBLIC,env.METRICS_LIMITER)}}",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'browser'});mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-10-12',r2Buckets:['PUBLIC'],ratelimits:{METRICS_LIMITER:{namespace_id:'11002',simple:{limit:45,period:60}}}}));await mf.ready;await(await mf.getR2Bucket('PUBLIC')).put('data/works.json',JSON.stringify({projects:[{slug:'public-work',status:'released',downloadUrl:'https://download.studiofimel.com/works/tools/public-work/1/a.zip'},{slug:'developing',status:'development'},{slug:'version-only',status:'released'},{slug:'store-only',status:'released',store:'https://example.com/store'},{slug:'release-page',status:'released',releasePage:'https://example.com/releases'}],releases:{'version-only':[{status:'released',files:[{publicUrl:'https://download.studiofimel.com/works/datapacks/version-only/v1/a.zip'}]}]}}));});
 after(async()=>{await mf?.dispose();});
-function request(slug:string,kind:string,origin='https://studiofimel.com',ip='192.0.2.1'){return mf.dispatchFetch('http://localhost/api/work-events',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','cf-connecting-ip':ip},body:JSON.stringify({slug,kind})});}
+function request(slug:string,kind:string,origin='https://studiofimel.com',ip='192.0.2.1',language?:unknown){return mf.dispatchFetch('http://localhost/api/work-events',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','cf-connecting-ip':ip},body:JSON.stringify({slug,kind,language})});}
 test('聚合浏览与点击分别计数，兼容官网和 GitHub Pages，存储不包含身份或 IP',async()=>{
   const responses=await Promise.all([request('public-work','view'),request('public-work','download','https://fimelstudio.github.io'),request('developing','view')]);assert.deepEqual(responses.map(r=>r.status),[204,204,204]);
   const bucket=await mf.getR2Bucket('PUBLIC');const object=await bucket.get(`metrics/works/${new Date().toISOString().slice(0,10)}.json`);const raw=await object!.text();const day=JSON.parse(raw);assert.deepEqual(day.works['public-work'],{views:1,downloadClicks:1});assert.equal(day.works.developing.views,1);assert.ok(!raw.includes('192.0.2'));assert.ok(!raw.includes('@'));
@@ -18,4 +19,37 @@ test('新作品版本文件和平台入口可以采集，点击一次仅累计�
   const object=await(await mf.getR2Bucket('PUBLIC')).get(`metrics/works/${new Date().toISOString().slice(0,10)}.json`);
   const data=await object!.json() as {works:Record<string,{views:number;downloadClicks:number}>};
   for(const slug of ['version-only','store-only','release-page'])assert.deepEqual(data.works[slug],{views:0,downloadClicks:1});
+});
+
+test('旧客户端与三语点击并发写入同一天，不改变浏览量或重复计数', async () => {
+  const slug = 'public-work';
+  const bucket = await mf.getR2Bucket('PUBLIC');
+  const day = async (): Promise<WorkEventDay> => {
+    const date = new Date().toISOString().slice(0, 10);
+    const stored = await bucket.get(workEventKey(date));
+    return stored ? await stored.json() as WorkEventDay : {date, works:{}};
+  };
+  const before = (await day()).works[slug] ?? { views: 0, downloadClicks: 0 };
+  const click = (language?: unknown) => request(slug, 'download', undefined, undefined, language);
+  for (const value of [null, 'zh-Hant', 'fr', ['zh'], 'constructor', 1]) assert.equal((await click(value)).status, 422);
+  assert.equal((await request(slug, 'view', undefined, undefined, 'zh')).status, 422);
+  const responses = await Promise.all([click('ja'), click('zh'), click('en'), click()]);
+  for (const response of responses) assert.equal(response.status, 204);
+  assert.equal((await click('zh')).status, 204);
+  assert.deepEqual((await day()).works[slug], {
+    views: before.views, downloadClicks: before.downloadClicks + 5, downloadLanguages: { zh: 2, ja: 1, en: 1 },
+  });
+});
+
+test('跨日汇总保留旧点击，错误语言分布不影响其他日期和作品', () => {
+  const totals = sumWorkEvents([
+    { slug:'a', views:1, downloadClicks:5 },
+    { slug:'b', views:1, downloadClicks:1, downloadLanguages:{ja:1} },
+    { slug:'a', views:1, downloadClicks:4, downloadLanguages:{zh:2, en:1} },
+    { slug:'a', views:1, downloadClicks:1, downloadLanguages:{zh:1} },
+    { slug:'a', views:1, downloadClicks:1, downloadLanguages:{ja:2} },
+    { slug:'a', views:1, downloadClicks:1, downloadLanguages:{en:-1} },
+  ]);
+  assert.deepEqual(totals.get('a'), {views:5, downloadClicks:12, downloadLanguages:{zh:3, ja:0, en:1}});
+  assert.equal(totals.get('b')?.downloadLanguages?.ja, 1);
 });

@@ -27,7 +27,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await runtime?.dispose(); });
 
 test('关闭JavaScript仍能阅读作品、图片表格与文档，手机不会横向溢出', async ({ browser }) => {
-  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const context = await browser.newContext({ locale: 'zh-TW', javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   await page.route('https://download.studiofimel.com/images/**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="teal"/></svg>' }));
   await page.goto(base + '/works/readable-work');
@@ -69,7 +69,7 @@ test('公开目录请求失败时交互界面不会用Git旧快照复活作品',
   let fallbackRequested = false;
   await page.route('https://download.studiofimel.com/data/works.json', route => route.fulfill({ status: 503, body: '' }));
   await page.route('**/works/catalogue.json', route => { fallbackRequested = true; return route.fulfill({ json: published }); });
-  await page.goto(base + '/works');
+  await page.goto(base + '/works?lang=zh');
   await expect(page.locator('.public-reader')).toHaveCount(0);
   await expect(page.locator('.work-row')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /重试/ })).toBeVisible();

@@ -39,6 +39,19 @@ before(async () => {
 });
 after(async () => { await runtime?.dispose(); });
 
+test('首屏按浏览器首选语言返回，明确指定的语言优先', async () => {
+  await seed();
+  for (const [header, query, expected] of [
+    ['zh-Hant-TW', '', 'zh'], ['zh-CN', '', 'zh'], ['ja-JP,en;q=0.8', '', 'ja'],
+    ['ko-KR,zh;q=0.9', '', 'en'], ['en;q=0.4,ja;q=0.9', '', 'ja'], ['ja', '?lang=zh', 'zh'],
+  ]) {
+    const response = await get('/works' + query, { headers: { 'Accept-Language': header } });
+    assert.equal(response.headers.get('content-language'), expected);
+    assert.equal(response.headers.get('vary'), 'Accept-Language');
+    assert.ok((await response.text()).includes('<html lang="' + expected + '"'));
+  }
+});
+
 test('首页和目录直接包含公开作品及真实链接，所有 User-Agent 返回相同正文', async () => {
   await seed();
   for (const path of ['/', '/works']) {

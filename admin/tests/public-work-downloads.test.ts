@@ -21,7 +21,7 @@ before(async()=>{
   for(const runtime of [mf,routed]){
     const bucket=await runtime.getR2Bucket('PUBLIC');
     await bucket.put('data/works.json',JSON.stringify(manifest));
-    await bucket.put(workEventKey(today),JSON.stringify({date:today,works:{'public-work':{views:10,downloadClicks:7},'view-only':{views:1,downloadClicks:0},'private-draft':{views:500,downloadClicks:400}}}));
+    await bucket.put(workEventKey(today),JSON.stringify({date:today,works:{'public-work':{views:10,downloadClicks:7,downloadLanguages:{zh:4,ja:2,en:1}},'view-only':{views:1,downloadClicks:0},'private-draft':{views:500,downloadClicks:400}}}));
     await bucket.put(workEventKey(dateAgo(29)),JSON.stringify({date:dateAgo(29),works:{'public-work':{views:4,downloadClicks:4}}}));
     await bucket.put(workEventKey(dateAgo(30)),JSON.stringify({date:dateAgo(30),works:{'public-work':{views:99,downloadClicks:999}}}));
     await bucket.put(workEventKey(dateAgo(366)),JSON.stringify({date:dateAgo(366),works:{'public-work':{views:8,downloadClicks:5}}}));
