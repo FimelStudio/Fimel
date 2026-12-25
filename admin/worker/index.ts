@@ -10,6 +10,7 @@ import { uploadRoute } from './uploads';
 import { runAudited, auditFeed, actorKey } from './audit';
 import type { AuditedSource } from './audit';
 import { metrics } from './analytics';
+import { workHistoryPage } from './work-history';
 import type { AnalyticsSecrets } from './analytics';
 import { saveWork } from './work-save';
 import { orderRoute } from './library-order';
@@ -77,7 +78,11 @@ async function route(request: Request, env: AdminEnv, email: string, source?:Aud
     return json({library,source:'现有官网作品快照'});
   }
   if (path[0] === 'audit' && path.length === 1 && method === 'GET') return json(await auditFeed(request,env.PRIVATE,env,email));
+  if (path[0] === 'analytics' && path[1] === 'cloudflare' && path.length === 2 && method === 'GET') {
+    return json(await metrics(request,env));
+  }
   if (path[0] === 'analytics' && path.length === 1 && method === 'GET') {
+    if (new URL(request.url).searchParams.get('days') === 'all') return json(await workHistoryPage(request,env.PUBLIC));
     const feed=await metrics(request,env);const days:string[]=[];for(let d=new Date(feed.from);d.getTime()<Date.parse(feed.to);d.setUTCDate(d.getUTCDate()+1))days.push(d.toISOString().slice(0,10));
     const records=await Promise.all(days.map(async date=>{const stored=await env.PUBLIC.get(workEventKey(date));return stored?stored.json<WorkEventDay>():null;}));
     const workEvents=records.flatMap(day=>day?Object.entries(day.works).map(([slug,c])=>({date:day.date,slug,...c})):[]);

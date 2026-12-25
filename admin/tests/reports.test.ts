@@ -7,6 +7,7 @@ import type { Library } from '../shared/model';
 import type { AuditFeed } from '../shared/audit';
 import { actorKey, libraryChanges } from '../worker/audit';
 import { metrics, parseMetrics } from '../worker/analytics';
+import type { WorkHistoryPage } from '../shared/analytics';
 let mf:Miniflare;
 before(async()=>{const bundle=await build({entryPoints:['admin/worker/local.ts'],bundle:true,write:false,format:'esm',platform:'browser',target:'es2023'});mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-10-12',r2Buckets:['PRIVATE','PUBLIC'],bindings:{ADMIN_ORIGIN:'http://127.0.0.1:5174',ACCESS_AUD:'local-test',ACCESS_ISSUER:'https://local.invalid',ADMIN_EMAILS:'local-admin@example.invalid'}}));await mf.ready;});
 after(async()=>{await mf?.dispose();});
@@ -48,4 +49,66 @@ test('statistics preserve real zero counts and separate whole-zone IPs, hostname
   const data=parseMetrics({traffic:[{count:5,sum:{visits:2,edgeResponseBytes:30},dimensions:{date:'2026-10-14',clientRequestHTTPHost:'studiofimel.com:443'}}],downloads:[{count:3,sum:{edgeResponseBytes:40},dimensions:{date:'2026-10-14'}}],files:[{count:3,sum:{edgeResponseBytes:40},dimensions:{date:'2026-10-14',clientRequestPath:'/works/tools/example/v1/tool.zip'}}],visitors:[{dimensions:{date:'2026-10-14'},sum:{requests:9},uniq:{uniques:4}}]},'2026-10-14T00:00:00Z','2026-10-15T00:00:00Z');
   assert.equal(data.domains[0].host,'studiofimel.com');assert.equal(data.domains[0].visits,2);assert.equal(data.zoneVisitors[0].uniqueIPs,4);assert.equal(data.downloadDays[0].requests,3);assert.equal(data.files[0].slug,'example');assert.equal(data.timeZone,'UTC');
   assert.equal(parseMetrics({traffic:[],downloads:[],files:[],visitors:[]},data.from,data.to).domains.length,0);
+});
+
+test('所有作品历史独立于分析凭据，分页跨越 30 天，排除非日记录并拒绝错误续页', async () => {
+  assert.equal((await req('analytics?days=all','GET',undefined,{'x-local-test-anonymous':'1'})).status,401);
+  assert.equal((await req('analytics/cloudflare?days=all')).status,503);
+  assert.equal((await req('analytics?days=all&cursor=bad')).status,422);
+  assert.deepEqual(await (await req('analytics?days=all')).json(),{firstDate:null,lastDate:null,totals:[]});
+  const bucket = await mf.getR2Bucket('PUBLIC');
+  for (let i = 0; i <= 100; i++) {
+    const date = new Date(Date.UTC(2020,0,1+i)).toISOString().slice(0,10);
+    const event = i === 100 ? {views:4, downloadClicks:3, downloadLanguages:{zh:2,ja:1}} : {views:2,downloadClicks:1};
+    await bucket.put('metrics/works/'+date+'.json',JSON.stringify({date,works:{sample:event}}));
+  }
+  for (const key of ['2021-02-30.json','9999-01-01.json','corrections.json']) await bucket.put('metrics/works/'+key,'invalid');
+  const first = await (await req('analytics?days=all')).json() as WorkHistoryPage;
+  assert.equal(first.firstDate, '2020-01-01');
+  assert.deepEqual(first.totals,[{slug:'sample',views:200,downloadClicks:100}]);
+  assert.ok(first.nextCursor);
+  const last = await (await req('analytics?days=all&cursor='+first.nextCursor)).json() as WorkHistoryPage;
+  assert.equal(last.lastDate,'2020-04-10');
+  assert.deepEqual(last.totals,[{slug:'sample',views:4,downloadClicks:3,downloadLanguages:{zh:2,ja:1,en:0}}]);
+  assert.equal(last.nextCursor,undefined);
+  await bucket.put('metrics/works/2020-01-02.json','{}');
+  assert.equal((await req('analytics?days=all')).status,503);
+});
+
+test('按 Cloudflare 可用期限分段查询，覆盖超过 30 天且没有重叠，独立 IP 单独取数', async t => {
+  const traffic: {from:string;to:string}[] = [];
+  const limits = {enabled:true,notOlderThan:65*86400,maxDuration:20*86400,maxPageSize:1000};
+  t.mock.method(globalThis,'fetch',async (_url:string, init:RequestInit) => {
+    const {query,variables} = JSON.parse(String(init.body));
+    assert.equal(query.split('{').length,query.split('}').length);
+    const day = variables.from?.slice(0,10);
+    if (query.includes('FimelTraffic')) traffic.push(variables);
+    const zone = query.includes('FimelSettings') ? {settings:{
+      httpRequestsAdaptiveGroups:limits,httpRequests1dGroups:{...limits,notOlderThan:90*86400},
+    }} : query.includes('FimelTraffic') ? {
+      traffic:[{count:5,sum:{visits:1,edgeResponseBytes:99},dimensions:{date:day,clientRequestHTTPHost:'studiofimel.com'}}],
+      downloads:[],files:[],
+    } : {visitors:[{dimensions:{date:variables.first},sum:{requests:1},uniq:{uniques:1}}]};
+    return Response.json({data:{viewer:{zones:[zone]}}});
+  });
+  const result = await metrics(new Request('https://admin.invalid/api/analytics/cloudflare?days=all'),
+    {CF_ANALYTICS_TOKEN:'test',CF_ANALYTICS_ZONE:'a'.repeat(32)});
+  assert.equal(Date.parse(result.to)-Date.parse(result.from),65*86400000);
+  assert.equal(result.domains.length,4);
+  assert.equal(result.zoneVisitors.length,5);
+  assert.equal(traffic[0].from,result.from);
+  assert.equal(traffic.at(-1)?.to,result.to);
+  for (let i=1;i<traffic.length;i++) assert.equal(traffic[i].from,traffic[i-1].to);
+});
+
+test('无法读取保留期限时，明确标出 Cloudflare 降级范围', async t => {
+  t.mock.method(globalThis,'fetch',async (_url:string,init:RequestInit) => {
+    const {query} = JSON.parse(String(init.body));
+    return Response.json(query.includes('FimelSettings') ? {errors:[{}]} :
+      {data:{viewer:{zones:[{traffic:[],downloads:[],visitors:[],files:[]}]}}});
+  });
+  const result = await metrics(new Request('https://admin.invalid/api/analytics/cloudflare?days=all'),
+    {CF_ANALYTICS_TOKEN:'test',CF_ANALYTICS_ZONE:'b'.repeat(32)});
+  assert.match(result.cloudNotice ?? '',/最近 30 天/);
+  assert.equal(Date.parse(result.to)-Date.parse(result.from),30*86400000);
 });

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { MetricsFeed } from '../shared/analytics';
 import { fileSize } from '../../src/content/releases';
 import { sumWorkEvents, type WorkCounts } from '../../src/content/work-events';
+import { cloudRange } from './all-metrics';
 
 type Row = { slug: string; counts?: WorkCounts; requests: number; bytes: number };
 
@@ -21,7 +22,7 @@ export function WorkAnalytics({ data, names }: { data: MetricsFeed; names: Recor
   const [selected, setSelected] = useState('');
   const rows = useMemo(() => {
     const map = new Map<string, Row>();
-    for (const [slug, counts] of sumWorkEvents(data.workEvents ?? [])) {
+    for (const [slug, counts] of sumWorkEvents(data.history?.totals ?? data.workEvents ?? [])) {
       map.set(slug, { slug, counts, requests: 0, bytes: 0 });
     }
     for (const file of data.files) {
@@ -35,10 +36,18 @@ export function WorkAnalytics({ data, names }: { data: MetricsFeed; names: Recor
       (b.counts?.views ?? 0) - (a.counts?.views ?? 0) || b.requests - a.requests);
   }, [data, selected]);
 
+  const total = rows.reduce((sum, row) => ({
+    views: sum.views + (row.counts?.views ?? 0),
+    downloads: sum.downloads + (row.counts?.downloadClicks ?? 0),
+  }), { views: 0, downloads: 0 });
+  const historyRange = data.history?.firstDate ? `${data.history.firstDate} 至 ${data.history.lastDate}` : '暂无记录';
   const exportCsv = () => {
+    const range = data.history ? [historyRange, data.cloudError ? '暂无数据' : cloudRange(data)] : [];
     const csv = '\ufeff' + [
-      ['作品', 'slug', '详情浏览', '下载点击', '中文下载点击', '日文下载点击', '英文下载点击', '语言未记录', '文件请求', '文件响应字节'],
-      ...rows.map(r => [names[r.slug] ?? r.slug, r.slug, ...eventCells(r.counts), r.requests, r.bytes]),
+      ['作品', 'slug', '详情浏览', '下载点击', '中文下载点击', '日文下载点击', '英文下载点击', '语言未记录', '文件请求', '文件响应字节',
+        ...(data.history ? ['作品记录范围（UTC）', '文件请求范围（UTC）'] : [])],
+      ...rows.map(r => [names[r.slug] ?? r.slug, r.slug, ...eventCells(r.counts),
+        ...(data.cloudError ? ['暂无数据', '暂无数据'] : [r.requests, r.bytes]), ...range]),
     ].map(line => line.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
@@ -50,9 +59,13 @@ export function WorkAnalytics({ data, names }: { data: MetricsFeed; names: Recor
 
   return <section className="work-analytics">
     <h2>按作品汇总</h2>
+    {data.history && <>
+      <p className="hint">全部作品历史（UTC） · {historyRange}</p>
+      {!data.cloudError && <p className="hint">文件请求与流量仅涵盖 Cloudflare 可查范围（UTC） · {cloudRange(data)}</p>}
+    </>}
     <p className="hint">下载点击按点击时的官网界面语言统计，包括直接下载、网盘和发布平台入口。历史数据和旧版网页未提供语言的点击归入“未记录”。</p>
     <p className="hint">校正官网下载数不会影响此报表。文件请求包含分片、续传和机器人请求。点击和请求都不能代表完整下载人数。</p>
-    {!data.workEventsAvailable && <p className="notice">当前范围尚无详情浏览或下载点击记录，仍可查看文件请求。</p>}
+    {!data.workEventsAvailable && <p className="notice">当前范围尚无详情浏览或下载点击记录。</p>}
     {data.filesTruncated && <p className="notice">Cloudflare 文件明细已达到条数上限，下表文件请求与流量可能不完整。</p>}
     <div className="report-controls">
       <label>统计作品<select value={selected} onChange={e => setSelected(e.target.value)}>
@@ -61,6 +74,9 @@ export function WorkAnalytics({ data, names }: { data: MetricsFeed; names: Recor
       </select></label>
       <button onClick={exportCsv}>导出作品统计 CSV</button>
     </div>
+    {data.history && rows.some(row => row.counts) && <p>
+      累计详情浏览 <strong>{total.views.toLocaleString()}</strong> · 累计下载点击 <strong>{total.downloads.toLocaleString()}</strong>
+    </p>}
     <div className="report-table">
       <table aria-label="按作品汇总">
         <thead>
@@ -77,7 +93,8 @@ export function WorkAnalytics({ data, names }: { data: MetricsFeed; names: Recor
         <tbody>{rows.map(r => <tr key={r.slug}>
           <th scope="row">{names[r.slug] ?? r.slug}<small>{r.slug}</small></th>
           {eventCells(r.counts).map((value, index) => <td key={index}>{value.toLocaleString()}</td>)}
-          <td>{r.requests.toLocaleString()}</td><td>{r.bytes ? fileSize(r.bytes) : '0 B'}</td>
+          <td>{data.cloudError ? '暂无数据' : r.requests.toLocaleString()}</td>
+          <td>{data.cloudError ? '暂无数据' : r.bytes ? fileSize(r.bytes) : '0 B'}</td>
         </tr>)}</tbody>
       </table>
     </div>
