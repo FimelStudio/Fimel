@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from './api';
 
-type Status = {blocked:boolean};
+type Status = {blocked:boolean;scanRequired:boolean};
 export function ReleaseSecurity({slug, disabled}:{slug:string; disabled:boolean}) {
   const [state,setState] = useState<{data:Status;etag:string}>();
   const [busy,setBusy] = useState(false);
@@ -16,7 +16,7 @@ export function ReleaseSecurity({slug, disabled}:{slug:string; disabled:boolean}
   function toggle() {
     if (!state) return;
     const blocked = !state.data.blocked;
-    const warning = blocked ? '将阻止该作品所有版本的直链下载。请另行处理镜像、缓存并下架作品。' : '将恢复所有历史版本的直链，包括旧文件。请先确认风险已解除。';
+    const warning = blocked ? '将暂停官网上该作品所有版本的下载。请同时检查旧直链、镜像和缓存。' : '将恢复所有历史版本的直链，包括旧文件。请先确认风险已解除。';
     if (window.prompt(warning+'输入作品标识 '+slug+' 确认。') !== slug) return;
     void run(async()=>{
       setState(await api<Status>(endpoint,{method:'PUT',headers:{'If-Match':state.etag},body:JSON.stringify({slug,blocked})}));
@@ -24,10 +24,11 @@ export function ReleaseSecurity({slug, disabled}:{slug:string; disabled:boolean}
     });
   }
   return <details className="release-security" onToggle={e=>{if(e.currentTarget.open) { setState(undefined); void run(async()=>setState(await api<Status>(endpoint))); }}}>
-    <summary>发行审核与紧急停发</summary>
-    <p>新文件需要可信扫描凭证。常规下架会保留历史地址，紧急停发由下载网关执行。</p>
+    <summary>下载管理</summary>
+    <p>紧急停发会暂停官网上该作品所有版本的下载。旧直链和镜像需单独核实。</p>
+    {state?.data.scanRequired&&<p>发布新文件前，请先导入扫描凭证。</p>}
     <div className="button-row">
-      <label>导入审核凭证 <input type="file" multiple accept=".jwt" disabled={disabled||busy} onChange={e=>{
+      {state?.data.scanRequired&&<label>导入审核凭证 <input type="file" multiple accept=".jwt" disabled={disabled||busy} onChange={e=>{
         const files=Array.from(e.target.files??[]); e.target.value='';
         if(!files.length)return;
         void run(async()=>{
@@ -36,7 +37,7 @@ export function ReleaseSecurity({slug, disabled}:{slug:string; disabled:boolean}
           await api('release-scans',{method:'POST',body:JSON.stringify(tokens)});
           setMessage('已验证并导入 '+files.length+' 份凭证。发布时将再次核对文件摘要。');
         });
-      }}/></label>
+      }}/></label>}
       {state&&<button type="button" disabled={disabled||busy} className="danger" onClick={toggle}>{state.data.blocked?'已停发 · 恢复下载':'紧急停发'}</button>}
     </div>
     <p role="status">{busy?'正在核对…':message}</p>

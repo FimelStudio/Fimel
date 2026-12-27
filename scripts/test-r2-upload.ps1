@@ -15,6 +15,7 @@ $size = (Get-Item -LiteralPath $zip).Length
 $md5 = (Get-FileHash -LiteralPath $zip -Algorithm MD5).Hash.ToLowerInvariant()
 $sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 
+$receiptCheck = & $module { (Get-Command Assert-FimelScanReceipt).ScriptBlock }
 # Replace only the module's command boundary with an in-memory double.
 & $module {
     param($size, $md5, $sha256)
@@ -147,6 +148,17 @@ Test-Case 'WhatIf performs reads only' {
     $result = Invoke-FimelR2Upload @parameters -WhatIf
     Assert-True (-not $result.Uploaded) 'Dry run reported success'
     Assert-True ((& $module { @($script:Calls | Where-Object { $_[0] -eq 'copyto' }).Count }) -eq 0) 'Dry run wrote a file'
+}
+Test-Case 'scan receipts are optional until a public key is configured' {
+    $original = $env:FIMEL_SCAN_PUBLIC_KEY_PATH
+    try {
+        $env:FIMEL_SCAN_PUBLIC_KEY_PATH = $null
+        & $receiptCheck -FilePath $zip -Sha256 $sha256 -Size $size
+        $env:FIMEL_SCAN_PUBLIC_KEY_PATH = Join-Path $testDirectory 'reviewer.pub'
+        Expect-Failure { & $receiptCheck -FilePath $zip -Sha256 $sha256 -Size $size } 'Missing trusted release scan receipt'
+    } finally {
+        $env:FIMEL_SCAN_PUBLIC_KEY_PATH = $original
+    }
 }
 Test-Case 'invalid release scan receipt prevents upload' {
     & $module { $script:Scenario = 'InvalidScan' }

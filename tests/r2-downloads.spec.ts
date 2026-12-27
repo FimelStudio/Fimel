@@ -50,7 +50,7 @@ for (const slug of ['minecraft-explorer', 'minecraft-obj-cubizer', 'bingo-but-do
   });
 }
 
-test('Worker redirects legacy GET/HEAD downloads and rejects unsafe destinations', async () => {
+test('Worker sends legacy GET/HEAD downloads through the same-origin gateway and rejects unsafe destinations', async () => {
   for (const project of releases) {
     const legacy = project.download ?? project.fallbackDownload!;
     const pathname = `/${legacy}`;
@@ -58,7 +58,10 @@ test('Worker redirects legacy GET/HEAD downloads and rejects unsafe destinations
     for (const method of ['GET', 'HEAD']) {
       const response = await worker.fetch(new Request(`https://studiofimel.com${pathname}`, { method }), env);
       expect(response.status).toBe(302);
-      expect(response.headers.get('Location')).toBe(project.downloadUrl);
+      const expected = new URL(project.downloadUrl!);
+      expect(expected.origin).toBe('https://download.studiofimel.com');
+      expect(response.headers.get('Location')).toBe('/api/public' + expected.pathname);
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
     }
     expect((await worker.fetch(new Request(`https://studiofimel.com${pathname}`, { method: 'POST' }), env)).status).toBe(405);
     const unsafe = { ASSETS: { fetch: async () => Response.json({ [pathname]: 'https://untrusted.example/file.zip' }) } };

@@ -7,7 +7,7 @@ import { Secret, TOTP } from 'otpauth';
 import { generateKeyPair, exportSPKI, SignJWT } from 'jose';
 import { makeWork } from '../shared/model';
 
-for (const enabled of [false,true]) test(`真实 R2 模拟身份验证、扫描、发布、停发与历史下载，二次验证${enabled?'开启':'默认关闭'}`,async()=>{
+for (const {enabled,scan} of [{enabled:false,scan:false},{enabled:false,scan:true},{enabled:true,scan:true}]) test(`真实 R2 模拟身份验证、发布、停发与历史下载，二次验证${enabled?'开启':'默认关闭'}，签名${scan?'开启':'默认关闭'}`,async()=>{
   const bundle=await build({stdin:{contents:`
     import admin from './admin/worker/index';
     import gateway from './admin/download-gateway';
@@ -22,7 +22,7 @@ for (const enabled of [false,true]) test(`真实 R2 模拟身份验证、扫描�
     compatibilityDate:'2026-10-14',r2Buckets:['PRIVATE','PUBLIC','METRICS'],
     ratelimits:{STEP_UP_LIMITER:{namespace_id:'11003',simple:{limit:5,period:60}}},
     bindings:{...(enabled?{ADMIN_STEP_UP_ENABLED:'true'}:{}),ADMIN_ORIGIN:origin,ACCESS_AUD:'test',ACCESS_ISSUER:'https://test.invalid',ADMIN_EMAILS:'test@example.invalid',
-      ...(enabled?{ADMIN_TOTP_KEYS:JSON.stringify({'test@example.invalid':secret.base32})}:{}),RELEASE_SCAN_PUBLIC_KEY:await exportSPKI(publicKey)}}));
+      ...(enabled?{ADMIN_TOTP_KEYS:JSON.stringify({'test@example.invalid':secret.base32})}:{}),...(scan?{RELEASE_SCAN_PUBLIC_KEY:await exportSPKI(publicKey)}:{})}}));
   try {
     const priv=await runtime.getR2Bucket('PRIVATE'),pub=await runtime.getR2Bucket('PUBLIC');
     const work=makeWork();
@@ -39,13 +39,20 @@ for (const enabled of [false,true]) test(`真实 R2 模拟身份验证、扫描�
     });
     const publish=(token:string)=>write('publish/'+work.id,token,{});
     if(enabled)assert.equal((await publish('')).status,428);
-    const denied=await publish(enabled?otp.generate({timestamp:Date.now()-30000}):'');
-    assert.equal(denied.status,422,await denied.text());
-    assert.equal((await pub.list()).objects.length,0);
-    const token=await new SignJWT({sha256,size:payload.length,sourceReviewed:true,result:'clean'})
-      .setProtectedHeader({alg:'ES256'}).setIssuer('fimel-scanner').setAudience('fimel-release').setIssuedAt().setExpirationTime('1h').sign(privateKey);
-    const imported=await write('release-scans','',[token]);
-    assert.equal(imported.status,200,await imported.text());
+    if (scan) {
+      const denied=await publish(enabled?otp.generate({timestamp:Date.now()-30000}):'');
+      assert.equal(denied.status,422,await denied.text());
+      assert.equal((await pub.list()).objects.length,0);
+      const token=await new SignJWT({sha256,size:payload.length,sourceReviewed:true,result:'clean'})
+        .setProtectedHeader({alg:'ES256'}).setIssuer('fimel-scanner').setAudience('fimel-release').setIssuedAt().setExpirationTime('1h').sign(privateKey);
+      const imported=await write('release-scans','',[token]);
+      assert.equal(imported.status,200,await imported.text());
+    } else {
+      const rejected = await write('release-scans','',['untrusted']);
+      assert.equal(rejected.status,403);
+    }
+    const status=await runtime.dispatchFetch(origin+'/api/recalls/test-file');
+    assert.equal((await status.json() as {scanRequired:boolean}).scanRequired,scan);
     const code=enabled?otp.generate():'';
     const success=await publish(code);
     assert.equal(success.status,200,await success.text());

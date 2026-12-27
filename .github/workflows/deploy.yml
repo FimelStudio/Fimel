@@ -40,7 +40,7 @@ jobs:
         run: |
           npm run build
           npx --no-install playwright install --with-deps chromium
-          npx --no-install playwright test tests/datapack-categories.spec.ts tests/public-pages.spec.ts
+          npx --no-install playwright test tests/datapack-categories.spec.ts tests/public-pages.spec.ts tests/r2-downloads.spec.ts
       - name: Setup Pages
         id: pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5

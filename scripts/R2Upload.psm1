@@ -130,11 +130,12 @@ function Get-FimelR2Object {
 function Assert-FimelScanReceipt {
     param([string]$FilePath, [string]$Sha256, [long]$Size)
     $ErrorActionPreference = 'Stop'
+    if ($null -eq $env:FIMEL_SCAN_PUBLIC_KEY_PATH) { return }
     $node = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $runner = Join-Path $PSScriptRoot '..\node_modules\tsx\dist\cli.mjs'
     $verify = Join-Path $PSScriptRoot 'verify-release.ts'
     if (-not $env:FIMEL_SCAN_PUBLIC_KEY_PATH -or -not (Test-Path -LiteralPath ($FilePath + '.jwt') -PathType Leaf)) {
-        throw 'Missing trusted release scan receipt or FIMEL_SCAN_PUBLIC_KEY_PATH. Upload cancelled.'
+        throw 'Missing trusted release scan receipt or public key path. Upload cancelled.'
     }
     $verification = & $node.Source $runner $verify $FilePath $Sha256 $Size
     if ($LASTEXITCODE -ne 0 -or $verification -cne 'verified') { throw 'Release scan receipt verification failed. Upload cancelled.' }

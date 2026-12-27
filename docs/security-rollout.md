@@ -6,13 +6,15 @@
 
 - 对 `admin.studiofimel.com` 整站使用 Cloudflare Access，覆盖页面、静态资源与 API。继续使用 `ACCESS_ISSUER`、`ACCESS_AUD`、`ADMIN_EMAILS` 和后台的同源检查。关闭绕过 Access 的其他入口。保留至少一个经过验证的恢复途径。
 - 核对全局、应用、策略和身份提供方的会话时长。建议将管理员应用会话先降至一个工作班次，例如 8 小时，启用安全密钥或 Access 独立 MFA。撤销旧会话后用已登录浏览器验证旧会话失效，再测试重新登录与普通草稿保存。参阅 [Access 多因素认证](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/mfa-requirements/) 和 [会话管理](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)。
-- 额外的操作验证为可选项，默认关闭。开关位于 `admin/wrangler.jsonc` 的 `vars.ADMIN_STEP_UP_ENABLED`，取字符串 `"false"` 或 `"true"`。未设置时关闭，其他值会阻止敏感写入。关闭时仍需通过原有 Access 身份、邮箱白名单、同源和 CSRF 检查，新增文件仍要审核。访客不受此设置影响。
+- 额外的操作验证为可选项，默认关闭。开关位于 `admin/wrangler.jsonc` 的 `vars.ADMIN_STEP_UP_ENABLED`，取字符串 `"false"` 或 `"true"`。未设置时关闭，其他值会阻止敏感写入。关闭时仍需通过原有 Access 身份、邮箱白名单、同源和 CSRF 检查，发行文件的签名要求由扫描公钥单独控制。访客不受此设置影响。
 - 若需开启，先在隔离环境配置下述密钥与限流器，核对管理员均能使用验证器，再把开关改为 `"true"` 并部署后台 Worker。要关闭时改回 `"false"` 并重新部署。每次发布前核对最终配置，避免覆盖线上已选择的设置。
 - 开启时，后台 Worker 单独使用 `ADMIN_TOTP_KEYS` Secret。内容为 JSON 对象，键是管理员小写邮箱，值是该账号独享的 20 字节随机密钥编码成的 32 位大写 Base32。使用受控密码管理器生成并安全交付，验证器按 SHA-1、6 位、30 秒配置。不要复用邮箱验证码、身份提供方密钥或其他管理员的种子。入职、离职、设备遗失时同时维护 Access 策略、白名单、种子和会话。
 - 启用操作验证时，配置 `STEP_UP_LIMITER` 前核对命名空间 11003 是否独立。每个边缘位置对每个管理员每分钟限 5 次。发布、下架、同步排序、停发或恢复下载、恢复备份、校正统计、删除、修改清理策略和恢复维护锁需要动态码。相邻时间步允许时钟偏差，每组码只用一次。缺少配置时拒绝高权限操作。草稿编辑仍使用原会话。可以给私有桶 `security/otp/` 单独配置 1 天过期，禁止把同一过期规则套到停发记录。
-- 仅 `admin/worker/local.ts` 允许本机测试身份和跳过扫描凭证。生产包使用 `admin/worker/index.ts`。不要将本地配置用于发布。
+- 仅 `admin/worker/local.ts` 允许本机测试身份。生产包使用 `admin/worker/index.ts`。不要将本地配置用于发布。
 
-## 二、配置可信审核机
+## 二、可选的文件扫描签名
+
+默认发布时仍会检查权限、上传文件和摘要，无需额外签名。维护人员应在上传前核实文件来源和安全性。只有设置后台 Worker 的 `RELEASE_SCAN_PUBLIC_KEY` 后，才会强制验证新增文件的签名，此时公钥无效或签名缺失均会阻止发布。本机上传脚本通过单独的环境变量启用此检查。以下步骤仅用于开启签名验证。
 
 1. 选择受控 Windows 审核机，启用 Microsoft Defender，更新安全情报，核对归档扫描、排除项、归档大小与解压限制。先核对来源、发布者、构建记录和文件摘要。对于加密包、嵌套包或扫描范围不明的文件，先独立检查通过再签发。参阅 [Microsoft Defender 命令行](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus) 和 [OWASP 文件上传指南](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)。
 2. 在仓库外预先创建仅审核员可读的受限目录。以下命令只需初始化一次，使用实际路径替换示例。私钥不进入 Worker、仓库、浏览器、CI 或公开桶。
@@ -27,8 +29,8 @@ node scripts/scan-release.mjs --init 'D:\ReviewKeys\release.pem'
 node scripts/scan-release.mjs --source-reviewed 'D:\ReviewKeys\release.pem' 'D:\Releases\example.zip'
 ```
 
-4. 将同名 `.jwt` 文件交给发布员。后台保存草稿后打开“发行审核与紧急停发”，导入凭证，再打开“发布预览”。服务器在公开复制之前校验全部新增文件。已公开、标识和摘要均未改变的文件允许原样保留。重新上架、替换或恢复已不在当前目录中的发行文件需要有效凭证。缺失历史摘要或新增旧式直接链接时，先用发行版本重新上传并审核。轮换公钥后旧签名失效。可以为私有桶 `security/scans/` 单独设置超过 7 天的保留期。
-5. 维护人员若使用 `scripts/upload-r2.ps1`，先设置 `FIMEL_SCAN_PUBLIC_KEY_PATH` 指向同一可信公钥文件，保留包旁边的 `.jwt`。实际上传会核对签名、大小和摘要。`-WhatIf` 只做原有预检。收紧存储写权限，避免工作流以外的直接写入。签名校验无法限制有权自行改写存储桶的人员。外部平台和镜像需另行审核。
+4. 将同名 `.jwt` 文件交给发布员。后台保存草稿后展开“下载管理”，导入凭证，再打开“发布预览”。服务器在公开复制之前校验全部新增文件。已公开、标识和摘要均未改变的文件允许原样保留。重新上架、替换或恢复已不在当前目录中的发行文件需要有效凭证。缺失历史摘要或新增旧式直接链接时，先用发行版本重新上传并审核。轮换公钥后旧签名失效。可以为私有桶 `security/scans/` 单独设置超过 7 天的保留期。
+5. 若需在 `scripts/upload-r2.ps1` 强制检查签名，先设置 `FIMEL_SCAN_PUBLIC_KEY_PATH` 指向同一可信公钥文件，保留包旁边的 `.jwt`。实际上传会核对签名、大小和摘要。`-WhatIf` 只做原有预检。收紧存储写权限，避免工作流以外的直接写入。签名校验无法限制有权自行改写存储桶的人员。外部平台和镜像需另行审核。
 
 ## 三、接管下载域名与演练停发
 

@@ -1,6 +1,6 @@
 # R2 作品发行文件上传
 
-> 实际上传前须按[发行审核流程](security-rollout.md)验证来源并生成同名 `.jwt`，将环境变量 `FIMEL_SCAN_PUBLIC_KEY_PATH` 设为可信审核员的公钥文件路径。请使用 Node.js 22 和锁文件安装的依赖。脚本在上传锁内核对摘要、大小、签名和有效期，发行文件采用 `private, no-store`。以下历史记录不代表新网关已切换。
+> 默认无需签名。若要强制核验扫描凭证，请在实际上传前按[发行审核流程](security-rollout.md)验证来源并生成同名 `.jwt`，将环境变量 `FIMEL_SCAN_PUBLIC_KEY_PATH` 设为可信审核员的公钥文件路径。请使用 Node.js 22 和锁文件安装的依赖。启用后，脚本在上传锁内核对摘要、大小、签名和有效期，发行文件采用 `private, no-store`。以下历史记录不代表新网关已切换。
 
 这是本机维护脚本，不是网页后台。沿用已有 rclone remote `fimel-r2`、R2 桶 `fimel-downloads` 和公开域名 `https://download.studiofimel.com`。不引入数据库或额外后端；GitHub Pages 继续正常构建网站，发行文件通过独立的 R2 域名下载。现有 Cloudflare Worker 仅为三个旧下载路径提供 R2 跳转，Supabase 定时保活不变。
 

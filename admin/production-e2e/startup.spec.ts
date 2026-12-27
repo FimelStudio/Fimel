@@ -21,6 +21,21 @@ test('production CSP permits startup and editing; weakened CDN ETag does not cau
   expect(errors).toEqual([]);
 });
 
+test('默认发布不要求签名，手机端只显示停发操作',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.route('**/api/recalls/default-safe',route=>route.fulfill({json:{blocked:false,scanRequired:false}}));
+  await page.goto('/');
+  await page.getByRole('button',{name:'新建作品',exact:true}).click();
+  await page.getByLabel('作品名称',{exact:true}).fill('常规发行验收');
+  await page.getByLabel('稳定 slug').fill('default-safe');
+  await page.getByRole('button',{name:'保存草稿',exact:true}).first().click();
+  const panel=page.locator('.release-security');
+  await panel.locator('summary').click();
+  await expect(panel.getByRole('button',{name:'紧急停发'})).toBeVisible();
+  await expect(panel.getByLabel('导入审核凭证')).toHaveCount(0);
+  await expect(panel).not.toContainText('扫描凭证');
+});
+
 test('手机端导入审核凭证，停发先确认标识，再验证并保留操作版本',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   let verified=false;
@@ -31,13 +46,13 @@ test('手机端导入审核凭证，停发先确认标识，再验证并保留�
   });
   await page.route('**/api/recalls/preview-safe',async route=>{
     const request=route.request();
-    if(request.method()==='GET')return route.fulfill({json:{blocked:false,etag:'"before"'}});
+    if(request.method()==='GET')return route.fulfill({json:{blocked:false,etag:'"before"',scanRequired:true}});
     expect(request.headers()['if-match']).toBe('"before"');
     expect(request.postDataJSON()).toEqual({slug:'preview-safe',blocked:true});
     attempts++;
     if(attempts===1)return route.fulfill({status:428,json:{kind:'step-up'}});
     verified=request.headers()['x-fimel-otp']==='123456';
-    return route.fulfill({json:{blocked:true,etag:'"after"'}});
+    return route.fulfill({json:{blocked:true,etag:'"after"',scanRequired:true}});
   });
   await page.goto('/');
   await page.getByRole('button',{name:'新建作品',exact:true}).click();

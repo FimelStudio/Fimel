@@ -6,6 +6,8 @@ import { ApiError, EMPTY_ETAG, expectMatch, json, putJson, readJson } from './ht
 
 type ReleaseEnv = { PUBLIC:R2Bucket; PRIVATE:R2Bucket; RELEASE_SCAN_PUBLIC_KEY?:string };
 type Digest = Pick<Asset, 'sha256' | 'size'>;
+// Only a server-side binding enables signature enforcement. A malformed key fails closed.
+const scanRequired = (env:ReleaseEnv) => env.RELEASE_SCAN_PUBLIC_KEY !== undefined;
 const receiptKey = (hash:string) => 'security/scans/'+hash+'.jwt';
 
 export async function verifyReceipt(pem: string | undefined, jwt: string, file?: Digest) {
@@ -43,13 +45,13 @@ async function recallState(bucket:R2Bucket, slug:string) {
 
 export async function recallRoute(request:Request, env:ReleaseEnv, slug:string) {
   const state = await recallState(env.PUBLIC,slug);
-  if (request.method === 'GET') return json(state,200,state.etag);
+  if (request.method === 'GET') return json({...state,scanRequired:scanRequired(env)},200,state.etag);
   if (request.method !== 'PUT') throw new ApiError(405,'仅支持读取或修改停发状态。');
   expectMatch(request,state.etag);
   const input = await readJson(request,1024) as {slug?:unknown;blocked?:unknown};
   if (input?.slug !== slug || typeof input.blocked !== 'boolean') throw new ApiError(422,'请输入完整作品标识确认操作。');
   const result = await putJson(env.PUBLIC,recallKey(slug),{blocked:input.blocked},state.etag);
-  return json({blocked:input.blocked},200,result.httpEtag);
+  return json({blocked:input.blocked,scanRequired:scanRequired(env)},200,result.httpEtag);
 }
 
 // Check the entire set before copying the first file, including on snapshot restore.
@@ -62,7 +64,7 @@ export async function checkReleases(env:ReleaseEnv, project:Project, files:Asset
   if ((project.download && project.download !== previous?.download) ||
       (project.fallbackDownload && project.fallbackDownload !== previous?.fallbackDownload) ||
       (project.downloadUrl && project.downloadUrl !== previous?.downloadUrl && !files.length))
-    throw new ApiError(422, '新增或替换下载请通过发行版本上传并审核文件。');
+    throw new ApiError(422, '新增或替换下载请通过发行版本上传文件。');
   for (const file of files) {
     const old = oldFiles.find(item => item.id===file.id && item.sha256===file.sha256 && item.size===file.size);
     if (!file.privateKey) {
@@ -70,9 +72,9 @@ export async function checkReleases(env:ReleaseEnv, project:Project, files:Asset
         throw new ApiError(422, '下载文件目录与作品不符。');
       const existing = await env.PUBLIC.head(new URL(file.publicUrl).pathname.slice(1));
       if (!existing || existing.size !== file.size || (existing.customMetadata?.sha256 !== file.sha256 && old?.publicUrl !== file.publicUrl))
-        throw new ApiError(422, '无法核对发行文件，请重新上传并扫描。');
+        throw new ApiError(422, '无法核对发行文件，请重新上传。');
     }
-    if (old && (file.privateKey || old.publicUrl === file.publicUrl)) continue;
+    if (!scanRequired(env) || (old && (file.privateKey || old.publicUrl === file.publicUrl))) continue;
     const receipt = await env.PRIVATE.get(receiptKey(file.sha256));
     if (!receipt) throw new ApiError(422, file.name+' 缺少审核凭证。请核对来源、扫描并导入签名结果。');
     await verifyReceipt(env.RELEASE_SCAN_PUBLIC_KEY, await receipt.text(),file);
