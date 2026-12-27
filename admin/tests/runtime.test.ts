@@ -73,7 +73,7 @@ async function upload(size:number, options:{wrongHash?:boolean;cancel?:boolean}=
   const hasher=createHash('sha256');let firstReceipt:string|undefined;
   for(let n=1;n<=Math.ceil(size/PART_SIZE);n++) {
     const bytes=Buffer.alloc(Math.min(PART_SIZE,size-(n-1)*PART_SIZE),n%251);if(n===1)bytes.set([0x50,0x4b,3,4]);hasher.update(bytes);const hash=createHash('sha256').update(bytes).digest('hex');
-    const headers={Origin:origin,'X-Fimel-CSRF':'1','Content-Type':'application/octet-stream','Content-Length':String(bytes.length),'X-Part-SHA256':hash};
+    const headers={Origin:origin,Connection:'close','X-Fimel-CSRF':'1','Content-Type':'application/octet-stream','Content-Length':String(bytes.length),'X-Part-SHA256':hash};
     const r=await mf.dispatchFetch(`http://127.0.0.1/api/uploads/${upload.id}/parts/${n}`,{method:'PUT',headers,body:bytes});assert.equal(r.status,200,await r.clone().text());
     if(n===1){firstReceipt=await r.text();const retry=await mf.dispatchFetch(`http://127.0.0.1/api/uploads/${upload.id}/parts/1`,{method:'PUT',headers,body:bytes});assert.equal(retry.status,200);assert.equal(await retry.text(),firstReceipt);const resume=await req(`uploads/${upload.id}`);const data=await resume.json() as {parts:unknown[]};assert.equal(data.parts.length,1);}
     if(options.cancel){assert.equal((await req(`uploads/${upload.id}`,'DELETE')).status,200);assert.equal((await req(`uploads/${upload.id}/complete`,'POST',{sha256:hash})).status,409);return;}

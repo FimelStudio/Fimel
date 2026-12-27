@@ -1,0 +1,10 @@
+{
+  "$schema":"../../node_modules/wrangler/config-schema.json",
+  "name":"fimel-download-gateway",
+  "main":"index.ts",
+  "compatibility_date":"2026-10-14",
+  "workers_dev":false,
+  "preview_urls":false,
+  "routes":[{"pattern":"download.studiofimel.com","custom_domain":true}],
+  "r2_buckets":[{"binding":"PUBLIC","bucket_name":"fimel-downloads"}]
+}

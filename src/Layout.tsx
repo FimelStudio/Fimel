@@ -1,8 +1,8 @@
-import React, { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, Globe, Moon, Sun, Terminal } from 'lucide-react';
+import { ArrowUp, ChevronUp, Globe, Moon, Sun, Terminal } from 'lucide-react';
 import { useReducedMotion } from 'motion/react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -17,6 +17,8 @@ import { CommandPalette } from './components/CommandPalette';
 import { AchievementToast } from './components/AchievementToast';
 import { F3DebugOverlay } from './components/F3DebugOverlay';
 import { useProjectCatalogue } from './hooks/useProjectCatalogue';
+import { localizedText, projectCopy } from './content/projects';
+import { updatePageMetadata } from './lib/page-metadata';
 import { DEFAULT_SITE_CONTENT } from './content/site-content';
 import { isSiteLanguage } from './content/site-language';
 import { dismissCurrentToast, playUiTone, setCommandPaletteOpen, subscribeSceneCommands, unlockAchievement, useExperience } from './lib/fimel-experience';
@@ -49,6 +51,29 @@ const ScrollProgressHud = memo(forwardRef<HudHandle, HudProps>(({ activePage, co
 }));
 ScrollProgressHud.displayName = 'ScrollProgressHud';
 
+function subscribeToScroll(listener: () => void) {
+  window.addEventListener('scroll', listener, { passive: true });
+  window.addEventListener('resize', listener);
+  return () => {
+    window.removeEventListener('scroll', listener);
+    window.removeEventListener('resize', listener);
+  };
+}
+
+function MobileBackToTop({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation();
+  const visible = useSyncExternalStore(subscribeToScroll, () => window.scrollY >= window.innerHeight);
+  if (!visible) return null;
+  return (
+    <button type="button" onClick={onClick} aria-label={t('experience.back_to_top')}
+      className="fixed right-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 grid size-11 items-center justify-items-end focus-visible:outline-2 focus-visible:outline-diamond md:hidden">
+      <span className="grid h-10 w-5 place-items-center rounded-l-md border-2 border-r-0 border-[#555] bg-[#1a1a1a]/90 shadow-[inset_0_0_0_2px_rgba(0,0,0,0.8)]">
+        <ChevronUp size={14} className="text-[#55FF55]" aria-hidden="true" />
+      </span>
+    </button>
+  );
+}
+
 type RouteState = { scrollTo?: string } | null;
 type ViewTransitionDocument = Document & {
   startViewTransition?: (callback: () => void) => { ready: Promise<void> };
@@ -56,11 +81,20 @@ type ViewTransitionDocument = Document & {
 
 export const Layout: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const { site } = useProjectCatalogue();
+  const { site, projects } = useProjectCatalogue();
   const contact = site?.contact ?? DEFAULT_SITE_CONTENT.contact;
   const location = useLocation();
   const isDocs = location.pathname === '/docs' || location.pathname.startsWith('/docs/');
   const isWorks = location.pathname.startsWith('/works');
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  useEffect(() => {
+    if (isDocs) return;
+    const project=projects.find(p=>location.pathname==='/works/'+p.slug);
+    const copy=project && projectCopy(project,t,language);
+    const title=copy?.title ?? (isWorks ? t('nav.works') : location.pathname==='/studio' ? t('nav.about') : 'Fimel Studio');
+    const summary=copy?.summary || (isWorks ? t('catalogue.intro') : localizedText(site?.studio.description,language) || t('about.desc'));
+    updatePageMetadata({...location,language,title,summary,image:project?.image});
+  },[isDocs,isWorks,language,location,projects,site,t]);
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const reducedMotion = useReducedMotion();
@@ -70,13 +104,26 @@ export const Layout: React.FC = () => {
   const themeBtnRef = useRef<HTMLButtonElement>(null);
   const lenisRef = useRef<Lenis | null>(null);
   const hudRef = useRef<HudHandle>(null);
+  const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 48rem)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 48rem)');
+    const resize = () => setDesktop(query.matches);
+    query.addEventListener('change', resize);
+    resize();
+    return () => query.removeEventListener('change', resize);
+  }, []);
+  const backToTop = () => {
+    playUiTone('click');
+    if (lenisRef.current) lenisRef.current.scrollTo(0);
+    else window.scrollTo({ top: 0, behavior: reducedMotion ? 'instant' : 'smooth' });
+  };
   const scrollPositions = useRef(new Map<string, number>());
   const currentScrollPosition = useRef(0);
   const previousPath = useRef<string | null>(null);
 
   const [loading, setLoading] = useState(() => {
     try {
-      return !isDocs && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      return location.pathname === '/' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
         && window.sessionStorage.getItem('fimel_intro_seen') !== '1';
     } catch {
       return false;
@@ -491,7 +538,8 @@ export const Layout: React.FC = () => {
         </div>
       </header>
 
-      {!isDocs && <ScrollProgressHud ref={hudRef} activePage={activePage} compactCorner={isWorks} handleNavClick={handleNavClick} />}
+      {!desktop && <MobileBackToTop onClick={backToTop} />}
+      {desktop && !isDocs && <ScrollProgressHud ref={hudRef} activePage={activePage} compactCorner={isWorks} handleNavClick={handleNavClick} />}
 
       <main ref={mainRef} id="main-content" tabIndex={-1} className="relative z-10 min-h-[70dvh] bg-canvas text-content outline-none md:max-lg:pt-10">
         <PageTransition pageKey={isDocs ? '/docs' : location.pathname}>
@@ -516,11 +564,7 @@ export const Layout: React.FC = () => {
             </a>
             <button
               type="button"
-              onClick={() => {
-                playUiTone('click');
-                if (lenisRef.current) lenisRef.current.scrollTo(0);
-                else window.scrollTo({ top: 0, behavior: reducedMotion ? 'instant' : 'smooth' });
-              }}
+              onClick={backToTop}
               aria-label={t('experience.back_to_spawn')}
               title={t('experience.back_to_spawn')}
               className="hover-target inline-flex min-h-10 items-center gap-1.5 border border-line bg-surface/70 px-2.5 font-mono text-[11px] text-content-muted hover:border-brand hover:text-brand transition-colors focus-visible:outline-2 focus-visible:outline-diamond"
@@ -532,7 +576,7 @@ export const Layout: React.FC = () => {
         </div>
       </footer>
 
-      <CommandPalette isDark={isDark} onSetTheme={(dark) => switchTheme(dark)} />
+      <CommandPalette allowHud={desktop && !isDocs} isDark={isDark} onSetTheme={(dark) => switchTheme(dark)} />
       <AchievementToast />
       <F3DebugOverlay isDark={isDark} />
     </div>

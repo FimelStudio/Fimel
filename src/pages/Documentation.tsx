@@ -28,6 +28,8 @@ const categoryToggleLabels = {
   ja: { expand: 'カテゴリーを展開', collapse: 'カテゴリーを折りたたむ' },
 };
 
+import { updatePageMetadata } from '../lib/page-metadata';
+
 export function Documentation() {
   const location = useLocation();
   const { slug } = useParams(); const [params, setParams] = useSearchParams();
@@ -64,9 +66,9 @@ export function Documentation() {
     return () => cancelAnimationFrame(frame);
   }, [section, body]);
   useEffect(() => {
-    const title = doc ? `${localizedText(doc.title, language)} · ${copy.title} · Fimel Studio` : `${copy.title} · Fimel Studio`;
-    const previous = document.title; document.title = title; return () => { document.title = previous; };
-  }, [doc, language, copy.title]);
+    updatePageMetadata({...location,language,title:doc ? localizedText(doc.title, language) : copy.title,
+      summary:doc ? localizedText(doc.summary, language) : copy.intro});
+  }, [doc, language, copy, location]);
   useEffect(() => { const handler = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setMenu(true); requestAnimationFrame(() => searchRef.current?.focus()); } }; document.addEventListener('keydown', handler); return () => document.removeEventListener('keydown', handler); }, []);
   const search = <div className="docs-search"><Search size={17} aria-hidden="true"/><input ref={searchRef} type="search" aria-label={copy.search} placeholder={copy.search} value={query} onChange={event => setQuery(event.target.value)}/>{query ? <button type="button" aria-label={copy.clear} onClick={() => setQuery('')}><X size={16}/></button> : <kbd>Ctrl K</kbd>}</div>;
   if (!data) return <div className="documentation-page docs-status"><BookOpen size={28}/>{error ? <><h1>{copy.failed}</h1><p>{copy.failedText}</p><button onClick={retry}>{copy.retry}</button></> : <p role="status">{language === 'en' ? 'Loading documentation…' : language === 'ja' ? '読み込み中…' : '正在读取文档…'}</p>}</div>;

@@ -14,6 +14,10 @@ test('invalid remote JSON shows explicit fallback, then accepts new public data'
   let invalid=true;
   await page.route(endpoint,async route=>{if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers:cors});return;}await route.fulfill({json:invalid?{schemaVersion:99,projects:[]}:{schemaVersion:2,publicationId:'new',projects:[],releases:{}},headers:cors});});
   await page.clock.install();await page.goto('/#/works');await expect(page.locator('.work-row')).toHaveCount(28);await expect(page.getByText('在线作品库暂不可用，当前显示随网站发布的只读快照。')).toBeVisible();
+  await page.locator('.work-row[href="/works/bingo-but-dont-do-it"]').click();
+  await expect(page.locator('time').first()).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
+  await expect(page.locator('a[href*="download.studiofimel.com/works/"]')).toHaveCount(0);
+  await page.goBack();
   invalid=false;await page.clock.fastForward(61000);await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(page.locator('.work-row')).toHaveCount(0);await expect(page.getByText('在线作品库暂不可用，当前显示随网站发布的只读快照。')).toHaveCount(0);
 });
 

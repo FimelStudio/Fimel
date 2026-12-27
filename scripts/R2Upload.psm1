@@ -127,6 +127,19 @@ function Get-FimelR2Object {
     return $item
 }
 
+function Assert-FimelScanReceipt {
+    param([string]$FilePath, [string]$Sha256, [long]$Size)
+    $ErrorActionPreference = 'Stop'
+    $node = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $runner = Join-Path $PSScriptRoot '..\node_modules\tsx\dist\cli.mjs'
+    $verify = Join-Path $PSScriptRoot 'verify-release.ts'
+    if (-not $env:FIMEL_SCAN_PUBLIC_KEY_PATH -or -not (Test-Path -LiteralPath ($FilePath + '.jwt') -PathType Leaf)) {
+        throw 'Missing trusted release scan receipt or FIMEL_SCAN_PUBLIC_KEY_PATH. Upload cancelled.'
+    }
+    $verification = & $node.Source $runner $verify $FilePath $Sha256 $Size
+    if ($LASTEXITCODE -ne 0 -or $verification -cne 'verified') { throw 'Release scan receipt verification failed. Upload cancelled.' }
+}
+
 function Invoke-FimelR2Upload {
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
     param(
@@ -173,13 +186,14 @@ function Invoke-FimelR2Upload {
         }
         $localMd5 = (Get-FileHash -LiteralPath $plan.FilePath -Algorithm MD5).Hash.ToLowerInvariant()
         $localSha256 = (Get-FileHash -LiteralPath $plan.FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        Assert-FimelScanReceipt -FilePath $plan.FilePath -Sha256 $localSha256 -Size $plan.Size
         # Recheck after confirmation/hash computation; refuse even identical objects.
         if ($null -ne (Get-FimelR2Object $executable $plan.RemotePath $commonFlags)) { throw 'Target appeared during preflight. Upload cancelled.' }
         $uploadFlags = @('--immutable', '--ignore-existing', '--checksum', '--ignore-times=false', '--no-check-dest=false',
             '--s3-no-check-bucket', '--s3-disable-checksum=false', '--s3-upload-cutoff', '32M', '--s3-chunk-size', '16M',
             '--s3-upload-concurrency', '4', '--transfers', '1', '--progress', '--stats', '2s', '--stats-one-line',
             '--metadata', '--metadata-set', 'content-disposition=attachment', '--metadata-set', ('content-type=' + $plan.ContentType),
-            '--metadata-set', 'cache-control=public,max-age=31536000,immutable',
+            '--metadata-set', 'cache-control=private,no-store', '--metadata-set', ('sha256=' + $localSha256),
             '--log-level', 'NOTICE')
         $upload = Invoke-FimelRclone $executable (@('copyto', $plan.FilePath, $plan.RemotePath) + $commonFlags + $uploadFlags) -ShowProgress
         if ($upload.ExitCode -ne 0) {

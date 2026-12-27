@@ -33,6 +33,21 @@ test('Java maps and data packs share a consistent but separate catalogue contrac
   expect(projects.find(project => project.slug === 'music-command-pack')?.type).toBe('bedrock');
 });
 
+test('保留与筛选默认值同名的搜索词，移动端展示所有分类',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/works');
+  const input=page.getByRole('searchbox');
+  for(const word of ['alll','all','featured']){
+    await input.fill(word);
+    await expect(input).toHaveValue(word);
+    await expect.poll(()=>new URL(page.url()).searchParams.get('q')).toBe(word);
+  }
+  await page.getByLabel('排序',{exact:true}).selectOption('name');
+  await expect(input).toHaveValue('featured');
+  const nav=page.getByRole('navigation',{name:'作品',exact:true});
+  expect(await nav.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+});
+
 test('Java and data-pack filters preserve search, sort and browser return state', async ({ page }) => {
   await page.goto('/#/works?type=java');
   await expect(page.locator('.work-row')).toHaveCount(countFor('java'));

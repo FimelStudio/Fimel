@@ -41,6 +41,42 @@ test('按 / 呼出 Minecraft 指令栏支持搜索作品、切换昼夜并解锁
   await expect(page.getByRole('heading', { level: 1, name: "Bingo But Don't Do It" }).first()).toBeVisible();
 });
 
+test('手机移除 M-HUD，滚过一屏可回到顶部，切回桌面恢复热键栏',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.route('**/api/work-downloads*', route => route.fulfill({json:{
+    generatedAt:'2026-12-26T12:00:00Z', scope:'all-time', revision:'mobile-example',
+    segment:{objects:1,records:1,complete:true}, works:{'minecraft-obj-cubizer':{downloadClicks:1234}},
+  }}));
+  await page.goto('/works?lang=zh');
+  await expect(page.locator('.work-row').first()).toBeVisible();
+  const hud = page.locator('[aria-controls="fimel-hud-panel"]');
+  const top = page.getByRole('button',{name:'回到顶部',exact:true});
+  await expect(hud).toHaveCount(0);
+  await expect(top).toHaveCount(0);
+  await page.evaluate(()=>window.scrollTo(0,innerHeight+120));
+  await expect(top).toBeVisible();
+  await expect(top).toBeInViewport();
+  expect((await top.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  const row=await page.locator('.work-row').first().boundingBox();
+  const handle=top.locator('span');
+  expect((await handle.boundingBox())!.x).toBeGreaterThanOrEqual(row!.x+row!.width);
+  await expect(handle.locator('svg')).toHaveCSS('color','rgb(85, 255, 85)');
+  await page.screenshot({scale:'css',path:'.artifacts/site-hardening/mobile-back-to-top.png',style:'[style*="Toast_advancement.png"]{display:none!important}'});
+  await handle.click();
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+  await expect(top).toHaveCount(0);
+  await page.setViewportSize({width:1280,height:840});
+  await expect(hud).toBeVisible();
+  await hud.click();
+  await expect(page.locator('#fimel-hud-panel')).toBeVisible();
+  await page.setViewportSize({width:320,height:660});
+  await expect(hud).toHaveCount(0);
+  await expect(page.locator('#fimel-hud-panel')).toHaveCount(0);
+  await page.keyboard.press('/');
+  await page.getByRole('dialog').locator('input').fill('/hud');
+  await expect(page.getByRole('option',{name:/M-HUD/})).toHaveCount(0);
+});
+
 test('M-HUD 像素热键栏支持展开、三语显示、成就进度面板与数字键 1-9 跳转', async ({ page }) => {
   await page.goto('/');
   const toggle = page.getByRole('button', { name: '展开 M-HUD', exact: true });

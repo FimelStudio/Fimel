@@ -125,7 +125,7 @@ export function DocsEditor({ actorId, onDirtyChange, onBusyChange }: Props) {
   }, [recoveryKey, recoveryReady, recovery, library, etag, selected, dirty]);
   function showError(cause: unknown, fallback: string) {
     setConflict(cause instanceof RequestError && cause.status === 409);
-    const networkFailure = cause instanceof TypeError || cause instanceof DOMException && ['AbortError', 'TimeoutError'].includes(cause.name);
+    const networkFailure = cause instanceof TypeError || (cause instanceof RequestError && cause.status === 0) || cause instanceof DOMException && ['AbortError', 'TimeoutError'].includes(cause.name);
     setError(cause instanceof Error && !networkFailure ? cause.message : fallback);
   }
   function edit(next: DocsLibrary) { setLibrary(next); currentLibrary.current = next; setPreview(null); setMessage(''); }

@@ -1,6 +1,8 @@
-import type { R2Bucket, RateLimit } from '@cloudflare/workers-types';
-import { collectWorkEvent, publicWorkDownloads } from './lib/work-event-worker';
+import type { R2Bucket, RateLimit, Queue, MessageBatch } from '@cloudflare/workers-types';
+import { collectWorkEvent, publicWorkDownloads, writeEvents, type WorkEvent } from './lib/work-event-worker';
 import { isPublicPage, publicPage } from './lib/public-pages';
+import { download } from './lib/public-download';
+import { PUBLIC_RESOURCE_PREFIX } from './lib/public-resources';
 interface StaticAssetsBinding {
   fetch(request: Request): Promise<Response>;
 }
@@ -8,6 +10,8 @@ interface StaticAssetsBinding {
 interface WorkerEnvironment {
   ASSETS: StaticAssetsBinding;
   PUBLIC?:R2Bucket;
+  METRICS?:R2Bucket;
+  EVENTS?:Queue<WorkEvent>;
   METRICS_LIMITER?:RateLimit;
   VITE_SUPABASE_URL?: string;
   VITE_SUPABASE_PUBLISHABLE_KEY?: string;
@@ -41,7 +45,7 @@ const serveLegacyDownload = async (request: Request, env: WorkerEnvironment): Pr
       throw new Error('Invalid R2 redirect destination.');
     }
     return new Response(null, { status: 302, headers: {
-      Location: url.href, 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff',
+      Location: PUBLIC_RESOURCE_PREFIX + url.pathname.slice(1), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
     } });
   } catch {
     return new Response('Download temporarily unavailable.', { status: 502, headers: { 'Cache-Control': 'no-store' } });
@@ -89,9 +93,17 @@ const keepSupabaseActive = async (env: WorkerEnvironment) => {
 };
 
 export default {
+  async queue(batch:MessageBatch<WorkEvent>, env:WorkerEnvironment) {
+    if (!env.METRICS) throw Error('Missing private metrics binding');
+    await writeEvents(env.METRICS,batch.messages.map(message=>message.body));
+  },
   fetch(request: Request, env: WorkerEnvironment, context: WorkerExecutionContext) {
-    if(new URL(request.url).pathname==='/api/work-events')return collectWorkEvent(request,env.PUBLIC,env.METRICS_LIMITER);
-    if(new URL(request.url).pathname==='/api/work-downloads')return publicWorkDownloads(request,env.PUBLIC,env.METRICS_LIMITER,context,(caches as CacheStorage & {default:Cache}).default);
+    if (new URL(request.url).pathname.startsWith(PUBLIC_RESOURCE_PREFIX)) {
+      if (!env.PUBLIC) return new Response(null,{status:503,headers:{'Cache-Control':'no-store'}});
+      return download(request, env.PUBLIC, true);
+    }
+    if(new URL(request.url).pathname==='/api/work-events')return collectWorkEvent(request,env.EVENTS && env.METRICS ? env.PUBLIC : undefined,env.METRICS_LIMITER,env.EVENTS);
+    if(new URL(request.url).pathname==='/api/work-downloads')return publicWorkDownloads(request,env.METRICS ? env.PUBLIC : undefined,env.METRICS_LIMITER,context,(caches as CacheStorage & {default:Cache}).default,env.METRICS);
     if (LEGACY_DOWNLOAD_PATHS.has(new URL(request.url).pathname)) {
       return serveLegacyDownload(request, env);
     }

@@ -22,6 +22,14 @@ import { MinecraftTooltip } from '../../components/MinecraftTooltip';
 import { buildProjectLore, EMPTY_TOOLTIP_LORE, type TooltipLore } from '../../lib/tooltip-lore';
 import { playUiTone } from '../../lib/fimel-experience';
 
+// Only static originals included in this build have matching size variants.
+declare const __FIMEL_COVERS__: string[];
+const covers = new Set(typeof __FIMEL_COVERS__ === 'undefined' ? [] : __FIMEL_COVERS__);
+function thumbnails(path: string) {
+  if (!import.meta.env.PROD || !covers.has(path)) return;
+  return [160,240,320].map(width => assetUrl(path)+'.'+width+'.webp '+width+'w').join(', ');
+}
+
 export function Catalogue() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -47,7 +55,11 @@ export function Catalogue() {
   const numberFormatter = new Intl.NumberFormat(language);
   const updateParams = (key: string, value: string, replace = false) => {
     const next = new URLSearchParams(params);
-    if (!value || value === 'all' || value === 'featured') next.delete(key);
+    if (key !== 'q' && !composing.current && searchDraft.value !== search) {
+      if (searchDraft.value) next.set('q',searchDraft.value);
+      else next.delete('q');
+    }
+    if (!value || (key === 'type' && value === 'all') || (key === 'sort' && value === 'featured')) next.delete(key);
     else next.set(key, value);
     setParams(next, { replace });
   };
@@ -160,7 +172,7 @@ export function Catalogue() {
           </div>
         </div>
 
-        <nav aria-label={t('catalogue.title')} className="flex gap-1 overflow-x-auto pb-1 border-b border-obsidian/15 dark:border-line mb-4">
+        <nav aria-label={t('catalogue.title')} className="flex flex-wrap gap-1 pb-1 border-b border-obsidian/15 dark:border-line mb-4">
           {(['all', ...PROJECT_TYPES] as const).map((type) => {
             const next = new URLSearchParams(params);
             if (type === 'all') next.delete('type'); else next.set('type', type);
@@ -174,7 +186,7 @@ export function Catalogue() {
                 className={`hover-target relative shrink-0 whitespace-nowrap min-h-12 px-3 sm:px-5 inline-flex items-center gap-2 font-mono text-xs sm:text-sm transition-colors ${active ? 'text-obsidian dark:text-diamond bg-obsidian/5 dark:bg-surface-raised' : 'text-gray-600 dark:text-content-muted hover:text-obsidian dark:hover:text-content'} focus-visible:outline-2 focus-visible:outline-link focus-visible:-outline-offset-2`}
               >
                 {type === 'all' ? t('catalogue.all') : t(`catalogue.types.${type}`)}
-                <span aria-hidden className="text-[10px] tabular-nums">{type === 'all' ? projects.length : projects.filter((project) => project.type === type).length}</span>
+                {status === 'ready' && <span aria-hidden className="text-[10px] tabular-nums">{type === 'all' ? projects.length : projects.filter((project) => project.type === type).length}</span>}
                 {active && (
                   reducedMotion ? (
                     <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-obsidian dark:bg-diamond" />
@@ -217,7 +229,7 @@ export function Catalogue() {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <p role="status" className="font-mono text-xs text-gray-600 dark:text-content-muted tabular-nums">{t('catalogue.results', { count: entries.length })}</p>
+          <p role="status" className="font-mono text-xs text-gray-600 dark:text-content-muted tabular-nums">{status === 'ready' && t('catalogue.results', { count: entries.length })}</p>
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
               <label htmlFor="work-sort" className="text-xs text-gray-600 dark:text-content-muted">{t('catalogue.sort')}</label>
@@ -276,7 +288,7 @@ export function Catalogue() {
           </div>
         </div>
 
-        {fallback && <p role="status" className="mb-5 text-sm text-content-muted">{t('catalogue.fallback')}</p>}
+        {fallback && <p role="status" className="mb-5 text-sm text-content-muted">{t('catalogue.fallback')} <time>{__FIMEL_BUILD_DATE__}</time> <button type="button" className="underline" onClick={() => void retry()}>{t('catalogue.retry')}</button></p>}
         {(status === 'idle' || status === 'loading') && (
           <div role="status" aria-label={t('catalogue.loading')} className="space-y-3">
             {[0, 1, 2].map((index) => <div key={index} className="h-40 border border-obsidian/10 dark:border-line rounded-sm bg-obsidian/5 dark:bg-surface-raised animate-pulse motion-reduce:animate-none" />)}
@@ -356,6 +368,8 @@ export function Catalogue() {
                 <div className="relative aspect-square self-start overflow-hidden rounded-sm bg-obsidian/5 dark:bg-surface-raised">
                   <img
                     src={assetUrl(project.image)}
+                    srcSet={thumbnails(project.image)}
+                    sizes="(min-width: 1024px) 136px, (min-width: 640px) 120px, 80px"
                     alt=""
                     width={144}
                     height={144}

@@ -12,12 +12,15 @@
     "run_worker_first": [
       "/",
       "/index.html",
+      "/studio",
+      "/studio/",
       "/works",
       "/works/*",
       "/docs",
       "/docs/*",
       "/robots.txt",
       "/sitemap.xml",
+      "/api/public/*",
       "/api/work-events",
       "/api/work-downloads",
       "/mods/bingo-but-dont-do-it-1.21.11-v1.0.jar",
@@ -25,7 +28,15 @@
       "/plugins/minecraft-explorer/MinecraftExplorer-1.0-win-x64.exe"
     ]
   },
-  "r2_buckets": [{ "binding": "PUBLIC", "bucket_name": "fimel-downloads" }],
+  "r2_buckets": [
+    { "binding": "PUBLIC", "bucket_name": "fimel-downloads" },
+    { "binding": "METRICS", "bucket_name": "fimel-metrics" }
+  ],
+  "queues": {
+    "producers": [{ "binding": "EVENTS", "queue": "fimel-work-events" }],
+    "consumers": [{ "queue": "fimel-work-events", "max_batch_size": 100, "max_batch_timeout": 5,
+      "max_concurrency": 1, "max_retries": 5, "retry_delay": 5, "dead_letter_queue": "fimel-work-events-failed" }]
+  },
   "observability": { "enabled": true, "head_sampling_rate": 0.1, "traces": { "enabled": true, "head_sampling_rate": 0.01 } },
   "ratelimits": [{ "name": "METRICS_LIMITER", "namespace_id": "11002", "simple": { "limit": 45, "period": 60 } }],
   "triggers": {

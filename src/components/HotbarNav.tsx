@@ -117,11 +117,9 @@ export default function HotbarNav({ scrollProgress, handleNavClick, activePage, 
 
   const clampedProgress = Math.max(0, Math.min(1, scrollProgress));
 
-  const positionClass = hudOpen
-    ? 'left-1/2 -translate-x-1/2 bottom-4 md:bottom-8'
-    : compactCorner
-      ? 'right-4 bottom-4 md:right-6 md:bottom-6'
-      : 'right-4 bottom-4 md:right-auto md:left-1/2 md:-translate-x-1/2 md:bottom-8';
+  const positionClass = hudOpen || !compactCorner
+    ? 'left-1/2 -translate-x-1/2 bottom-8'
+    : 'right-6 bottom-6';
 
   return (
     <div className={`fixed z-[60] flex flex-col items-center drop-shadow-2xl pointer-events-none ${positionClass}`}>
@@ -135,7 +133,7 @@ export default function HotbarNav({ scrollProgress, handleNavClick, activePage, 
         aria-expanded={hudOpen}
         aria-controls="fimel-hud-panel"
         aria-label={hudOpen ? t('experience.hud_hide') : t('experience.hud_show')}
-        className="bg-[#1a1a1a]/90 hover:bg-black border-2 border-[#555] px-3.5 h-[32px] md:h-[40px] text-white font-mono text-[10px] md:text-sm image-rendering-pixelated flex items-center justify-center gap-2 pointer-events-auto min-w-[108px] md:min-w-[144px] rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-diamond"
+        className="bg-[#1a1a1a]/90 hover:bg-black border-2 border-[#555] px-3.5 h-10 text-white font-mono text-sm image-rendering-pixelated flex items-center justify-center gap-2 pointer-events-auto min-w-[144px] rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-diamond"
         style={{ boxShadow: 'inset 0 0 0 2px rgba(0,0,0,0.8)' }}
       >
         {hudOpen ? <ChevronDown size={14} className="text-[#FFFF55]" /> : <ChevronUp size={14} className="text-[#55FF55]" />}

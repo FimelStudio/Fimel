@@ -21,6 +21,10 @@ $sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvaria
     $script:TestSize = $size
     $script:TestMd5 = $md5
     $script:TestSha256 = $sha256
+    function script:Assert-FimelScanReceipt {
+        param([string]$FilePath, [string]$Sha256, [long]$Size)
+        if ($script:Scenario -eq 'InvalidScan' -or $Size -ne $script:TestSize -or $Sha256 -ne $script:TestSha256) { throw 'Invalid scan receipt.' }
+    }
     function script:Resolve-FimelRclone { return 'offline-double' }
     function script:Invoke-FimelRclone {
         param([string]$Executable, [string[]]$Arguments, [switch]$ShowProgress)
@@ -144,6 +148,11 @@ Test-Case 'WhatIf performs reads only' {
     Assert-True (-not $result.Uploaded) 'Dry run reported success'
     Assert-True ((& $module { @($script:Calls | Where-Object { $_[0] -eq 'copyto' }).Count }) -eq 0) 'Dry run wrote a file'
 }
+Test-Case 'invalid release scan receipt prevents upload' {
+    & $module { $script:Scenario = 'InvalidScan' }
+    Expect-Failure { Invoke-FimelR2Upload @parameters } 'Invalid scan receipt'
+    Assert-True ((& $module { @($script:Calls | Where-Object { $_[0] -eq 'copyto' }).Count }) -eq 0) 'Invalid scan triggered upload'
+}
 Test-Case 'target appearing after confirmation cancels upload' {
     & $module { $script:Scenario = 'Appeared' }
     Expect-Failure { Invoke-FimelR2Upload @parameters } 'appeared'
@@ -153,7 +162,7 @@ Test-Case 'successful upload has progress, retries, multipart and immutable prot
     Assert-True ($result.Uploaded -and $result.Verification -eq 'size+MD5') 'Expected verified upload'
     Assert-True ($result.SHA256 -eq $sha256) 'Incorrect local SHA-256'
     $arguments = & $module { $script:Calls | Where-Object { $_[0] -eq 'copyto' } | ForEach-Object { ,$_ } }
-    foreach ($flag in @('--progress', '--immutable', '--ignore-existing', '--checksum', '--retries', '--low-level-retries', '--s3-chunk-size', '--s3-upload-concurrency', '--s3-disable-checksum=false', '--metadata', 'content-disposition=attachment')) {
+    foreach ($flag in @('--progress', '--immutable', '--ignore-existing', '--checksum', '--retries', '--low-level-retries', '--s3-chunk-size', '--s3-upload-concurrency', '--s3-disable-checksum=false', '--metadata', 'content-disposition=attachment', 'cache-control=private,no-store', ('sha256=' + $sha256))) {
         Assert-True ($arguments -contains $flag) "Missing safety/upload flag: $flag"
     }
 }

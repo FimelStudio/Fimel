@@ -34,6 +34,33 @@ export async function changeStorageGate(bucket: R2Bucket, update: (gate: Storage
   }
   throw new ApiError(409, '存储正被其他窗口操作，请稍后重试。');
 }
+async function releaseStorageGate(bucket: R2Bucket, role:'writer'|'cleaner', id:string, result:unknown, requestId?:string) {
+  // Retry only the maintenance update. Never replay a completed publish or deletion.
+  for (let attempt=0;attempt<3;attempt++) {
+    try {
+      await changeStorageGate(bucket,gate=>{
+        if (role==='cleaner') {
+          if (gate.cleaner!==id) throw new ApiError(503,'清理锁归属异常。');
+          return {...gate,cleaner:undefined};
+        }
+        const writers = {...gate.writers};
+        delete writers[id];
+        return {...gate,writers};
+      });
+      console.log(JSON.stringify({operation:'storage-'+role+'-released',leaseId:id,requestId,attempt}));
+      return;
+    } catch {
+      if (attempt<2) {
+        await new Promise(resolve=>setTimeout(resolve,(attempt+1)*400));
+        continue;
+      }
+      console.error(JSON.stringify({operation:'storage-'+role+'-release-pending',leaseId:id,requestId}));
+      if (result instanceof Response) {
+        try { result.headers.set('X-Fimel-Storage-Pending','1'); } catch { /* immutable headers */ }
+      }
+    }
+  }
+}
 export async function withStorageWriter<T>(bucket: R2Bucket, operation: () => Promise<T>, requestId?: string): Promise<T> {
   const id = crypto.randomUUID();
   let abandoned: StorageRecovery | undefined;
@@ -46,6 +73,7 @@ export async function withStorageWriter<T>(bucket: R2Bucket, operation: () => Pr
     return { ...gate,...(abandoned?{cleaner:undefined,recovery:undefined}:{}), writers: { ...gate.writers, [id]: new Date().toISOString() } };
   });
   console.log(JSON.stringify({operation:'storage-writer-acquired',leaseId:id,requestId}));
+  let result: T | undefined;
   try {
     if(abandoned){
       console.log(JSON.stringify({operation:'storage-preparation-abandoned',recoveryId:abandoned.id,requestId}));
@@ -55,9 +83,11 @@ export async function withStorageWriter<T>(bucket: R2Bucket, operation: () => Pr
         else if(stored)await stored.body.cancel();
       }catch{console.warn(JSON.stringify({operation:'storage-preparation-audit-pending',recoveryId:abandoned.id,requestId}));}
     }
-    return await operation();
+    result = await operation();
+    return result;
+  } finally {
+    await releaseStorageGate(bucket,'writer',id,result,requestId);
   }
-  finally { await changeStorageGate(bucket, gate => { const writers = { ...gate.writers }; delete writers[id]; return { ...gate, writers }; }); console.log(JSON.stringify({operation:'storage-writer-released',leaseId:id,requestId})); }
 }
 export async function withStorageCleaner<T>(bucket: R2Bucket, operation: () => Promise<T>): Promise<T> {
   const id = crypto.randomUUID();
@@ -65,6 +95,7 @@ export async function withStorageCleaner<T>(bucket: R2Bucket, operation: () => P
     if (gate.cleaner || Object.keys(gate.writers).length) throw new ApiError(409, '仍有写入或清理尚未结束，未删除任何新文件。请等待后重试；长期未结束时需检查服务日志。');
     return { ...gate, writers: {}, cleaner: id };
   });
-  try { return await operation(); }
-  finally { await changeStorageGate(bucket, gate => { if (gate.cleaner !== id) throw new ApiError(503, '清理锁归属异常。'); return { ...gate, cleaner: undefined }; }); }
+  let result: T | undefined;
+  try { result=await operation(); return result; }
+  finally { await releaseStorageGate(bucket,'cleaner',id,result); }
 }

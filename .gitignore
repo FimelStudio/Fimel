@@ -19,6 +19,8 @@ playwright-report/
 .env.*
 !.env.example
 .dev.vars
+*.jwt
+*.pem
 .dev.vars.*
 !.dev.vars.example
 .wrangler/

@@ -79,9 +79,10 @@ npm run build
 - [Admin 启动、操作、模型、API 与回滚](docs/admin-guide.md)
 - [现状核实与开发基线](docs/admin-plan.md)
 - [本地验证结果与待验收事项](docs/admin-verification.md)
+- [网站安全加固与上线核对](docs/security-rollout.md)（可选操作验证、审核凭证、主站资源、下载网关与统计存储）
 - [生产变更审阅清单](docs/admin-deployment-review.md)
 
-后台位于 `https://admin.studiofimel.com`，仅允许授权邮箱通过验证码登录，会话最长保留 30 天。28 个现有作品已发布到 R2；官网和 GitHub Pages 已通过 `VITE_CATALOGUE_URL=https://download.studiofimel.com/data/works.json` 接入。今后保存草稿后点击发布即可更新公开内容，无需日常推送 Git。管理员日志、真实域名统计、私有文件下载和软删除恢复均在后台操作。
+后台位于 `https://admin.studiofimel.com`，仅允许授权邮箱登录。敏感操作的二次验证默认关闭，可由维护者配置 `ADMIN_STEP_UP_ENABLED` 启用。官网 Worker 通过同源 `/api/public/` 读取已发布的 R2 资源。GitHub Pages 等独立静态部署仍使用 `VITE_CATALOGUE_URL=https://download.studiofimel.com/data/works.json`。今后保存草稿后点击发布即可更新公开内容，无需日常推送 Git。管理员日志、真实域名统计、私有文件下载和软删除恢复均在后台操作。
 
 `VITE_ANALYTICS_URL` 仍为空，原下载点击计数兼容保留；后台 Cloudflare 域名统计独立使用服务端只读凭据。D1 点击统计迁移尚未启用。Admin 的服务端 API 由独立 Worker 提供，公开网站的 GitHub Pages 工作流保持。
 
@@ -102,7 +103,7 @@ npm run build
 本项目已预置 GitHub Actions 自动化部署工作流（位于 `.github/workflows/deploy.yml`）。推送到 `main` 或 `master` 分支即可自动触发构建与发布。如配置了 Supabase 密钥，请在仓库 Settings -> Secrets and variables -> Actions 中添加相应的 Repository Secrets。
 
 ### Cloudflare Workers
-项目根目录包含 `wrangler.jsonc` 及 `src/worker.ts`，支持一键部署到 Cloudflare，同时提供定时 Cron 任务（防止免费 Supabase 实例休眠）。
+Cloudflare 官网入口为 `wrangler.jsonc` 和 `src/worker.ts`。部署前请先完成[环境与统计迁移核对](docs/security-rollout.md)。保留现有 Supabase 定时保活任务。
 
 ```bash
 npx wrangler deploy

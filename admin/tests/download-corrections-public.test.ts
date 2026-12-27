@@ -53,6 +53,7 @@ test('向下校正后忽略旧日、同日仅加锚点后的点击、跨日继�
   const before=await(await bucket.get(workEventKey('2026-10-28')))!.text();
   await bucket.put(DOWNLOAD_CORRECTIONS_KEY,registry({work:correction(12),'private-draft':correction(987),'store-map':correction(600)}));
   const totals=await readAll();assert.equal(totals.works.work.downloadClicks,17);
+  assert.equal(totals.works.work.corrected,true);assert.equal(totals.works['store-map'].corrected,undefined);
   assert.equal(totals.works['store-map'].downloadClicks,6);assert.equal(totals.works['private-draft'],undefined);
   assert.equal(JSON.stringify(totals).includes('operationId'),false);assert.equal(JSON.stringify(totals).includes('anchorClicks'),false);
   assert.equal(await(await bucket.get(workEventKey('2026-10-28')))!.text(),before);

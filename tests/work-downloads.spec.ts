@@ -52,6 +52,17 @@ test('完整历史读取后显示下载数，零值隐藏，列表和详情共�
   expect(requests).toBe(2);
 });
 
+test('校正后的下载数在官网仅展示数值，校正说明留在后台',async({page})=>{
+  await setup(page);
+  await page.route('**/api/work-downloads*',route=>route.fulfill({json:{...feed,works:{...feed.works,'downloaded-work':{downloadClicks:1234,corrected:true}}}}));
+  await page.goto('/#/works');
+  const row=page.locator('.work-row[href="/works/downloaded-work"]');
+  await expect(row.locator('.work-download-metric')).toHaveText('下载数1,234');
+  await expect(page.getByText('已校正',{exact:true})).toHaveCount(0);
+  await row.click();
+  await expect(page.locator('aside .work-download-metric')).toHaveText('下载数1,234');
+});
+
 test('网易基岩版地图列表和详情只保留历史商店下载量，即使新接口非零也不显示新指标',async({page})=>{
   await setup(page);await page.route('**/api/work-downloads*',route=>route.fulfill({json:feed}));
   await page.goto('/#/works');

@@ -1,3 +1,4 @@
+import { deliveryUrl } from '../lib/public-resources';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CloudDownload, Download, X } from 'lucide-react';
@@ -12,7 +13,7 @@ export function ReleaseDownload({ href, mirror, onDownload, className }: Props) 
   const [open, setOpen] = useState(false);
   const label = <><Download size={16} aria-hidden />{t('project.download')}</>;
   if (!validMirror(mirror)) {
-    return <a href={href} download onClick={() => onDownload?.('direct')} className={className}>{label}</a>;
+    return <a href={deliveryUrl(href)} download onClick={() => onDownload?.('direct')} className={className}>{label}</a>;
   }
   return <>
     <button type="button" aria-haspopup="dialog" className={className} onClick={() => setOpen(true)}>{label}</button>
@@ -52,7 +53,7 @@ function DownloadDialog({ href, mirror, onDownload, dismiss }: Omit<Props, 'clas
       <p id={hint} className="mt-3 text-sm leading-relaxed text-content-muted">{t('project.mirror_hint', { provider })}</p>
       <div className="mt-6 flex flex-wrap gap-3">
         <a className={`${choice} border-obsidian bg-obsidian text-white hover:bg-[#007d7e] dark:border-diamond dark:bg-diamond dark:text-obsidian dark:hover:bg-[#35dddd]`}
-          href={href} download onClick={() => choose('direct')}><Download size={17} aria-hidden />{t('project.direct_download')}</a>
+          href={deliveryUrl(href)} download onClick={() => choose('direct')}><Download size={17} aria-hidden />{t('project.direct_download')}</a>
         <a className={`${choice} border-line bg-surface-raised text-content hover:border-brand`}
           href={mirror.url} target="_blank" rel="noopener noreferrer" onClick={() => choose('mirror')}><CloudDownload size={18} aria-hidden />{t('project.mirror_download', { provider })}</a>
       </div>

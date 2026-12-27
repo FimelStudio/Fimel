@@ -1,5 +1,7 @@
 # R2 作品发行文件上传
 
+> 实际上传前须按[发行审核流程](security-rollout.md)验证来源并生成同名 `.jwt`，将环境变量 `FIMEL_SCAN_PUBLIC_KEY_PATH` 设为可信审核员的公钥文件路径。请使用 Node.js 22 和锁文件安装的依赖。脚本在上传锁内核对摘要、大小、签名和有效期，发行文件采用 `private, no-store`。以下历史记录不代表新网关已切换。
+
 这是本机维护脚本，不是网页后台。沿用已有 rclone remote `fimel-r2`、R2 桶 `fimel-downloads` 和公开域名 `https://download.studiofimel.com`。不引入数据库或额外后端；GitHub Pages 继续正常构建网站，发行文件通过独立的 R2 域名下载。现有 Cloudflare Worker 仅为三个旧下载路径提供 R2 跳转，Supabase 定时保活不变。
 
 ## 使用前提
@@ -54,7 +56,7 @@ works/{WorkType}/{WorkId}/{Version}/{发行文件名}
 - 校验远端大小和 MD5。rclone 会为 multipart 上传保留校验元数据；不把 multipart ETag 当作文件 MD5。
 - `-FullVerification` 额外完整下载远端对象并流式计算 SHA-256。远端没有 MD5 时也会自动使用此方式。这会增加一次完整下载和等待时间，不落地远端副本。
 - 哈希不符、无法回读或传输失败，不输出成功下载结果；保留远端对象供人工核查，不自动删除或覆盖。重新运行前先确认远端状态。
-- 新对象上传时设置 `Content-Disposition: attachment`、对应 MIME 类型及一年不可变缓存。版本路径不可覆盖，浏览器可直接下载跨域文件，无需让网页读取 R2 凭据或修改 CORS。
+- 新对象上传时设置 `Content-Disposition: attachment`、对应 MIME 类型及 `Cache-Control: private, no-store`。版本路径不可覆盖，浏览器可直接下载跨域文件，无需让网页读取 R2 凭据或修改 CORS。
 - 脚本使用 `--s3-provider Cloudflare`，仅对该次命令生效；不修改已有 rclone 配置。`--s3-no-check-bucket` 避免上传阶段自动创建桶。
 
 注意：预检查和 rclone 不可覆盖保护不是跨机器的服务器端原子锁。不要在网页后台、其他机器或其他上传工具同时写同一 key；为每次发布分配独立版本路径。如果需要抵御其他写入者竞争的严格原子创建，需要支持条件写入的上传实现，不能把本脚本描述成这种保证。

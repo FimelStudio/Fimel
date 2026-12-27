@@ -16,6 +16,7 @@ function isSegment(value:unknown):value is PublicWorkDownloads {
     (segment.complete?segment.nextCursor===undefined:typeof segment.nextCursor==='string'&&HISTORY_CURSOR_PATTERN.test(segment.nextCursor))&&
     !!data.works&&typeof data.works==='object'&&!Array.isArray(data.works)&&Object.keys(data.works).length<=1000&&
     Object.entries(data.works).every(([slug,row])=>/^[a-z0-9-]{1,80}$/.test(slug)&&row&&
+      (row.corrected===undefined||typeof row.corrected==='boolean')&&
       (row.downloadClicks===null||Number.isSafeInteger(row.downloadClicks)&&row.downloadClicks>=0));
 }
 
@@ -23,6 +24,7 @@ function isSegment(value:unknown):value is PublicWorkDownloads {
 export async function readWorkDownloadTotals(endpoint:string,request:HistoryRequest=fetch):Promise<PublicWorkDownloadTotals> {
   const totals=new Map<string,number>();
   const cursors=new Set<string>();
+  const corrected=new Set<string>();
   let revision:string|undefined,cursor:string|undefined,membership:string|undefined;
   let generatedAt='',objects=0;
   for(let page=0;page<MAX_PAGES;page++){
@@ -36,11 +38,12 @@ export async function readWorkDownloadTotals(endpoint:string,request:HistoryRequ
     generatedAt=!generatedAt||value.generatedAt<generatedAt?value.generatedAt:generatedAt;
     objects+=value.segment.objects;if(objects>MAX_OBJECTS)throw Error('Download history exceeds the safe aggregation limit.');
     for(const [slug,row] of Object.entries(value.works)){
+      if(row.corrected)corrected.add(slug);
       if(row.downloadClicks===null)continue;
       const count=(totals.get(slug)??0)+row.downloadClicks;if(!Number.isSafeInteger(count))throw Error('Invalid download total.');
       totals.set(slug,count);
     }
-    if(value.segment.complete)return {generatedAt,scope:'all-time',revision,works:Object.fromEntries(slugs.map(slug=>[slug,{downloadClicks:totals.get(slug)??null}]))};
+    if(value.segment.complete)return {generatedAt,scope:'all-time',revision,works:Object.fromEntries(slugs.map(slug=>[slug,{downloadClicks:totals.get(slug)??null,...(corrected.has(slug)?{corrected:true}:{})}]))};
     cursor=value.segment.nextCursor!;
     if(cursors.has(cursor))throw Error('Repeated download history cursor.');
     cursors.add(cursor);

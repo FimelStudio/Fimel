@@ -15,10 +15,15 @@ const installInspector = () => {
   localStorage.setItem('fimel_theme', 'dark');
   localStorage.setItem('fimel_user_lang', 'zh');
   const roots = new Set();
-  let rendererId = 0;
+  const renderers = new Map();
   window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
     supportsFiber: true,
-    inject: () => ++rendererId,
+    renderers,
+    inject: renderer => {
+      const id = renderers.size + 1;
+      renderers.set(id, renderer);
+      return id;
+    },
     onCommitFiberRoot: (_id, root) => roots.add(root),
     onCommitFiberUnmount: () => {},
   };
@@ -73,10 +78,10 @@ try {
   await page.waitForFunction(() => window.__performanceRoot.getState().scene.background.getHexString() === '0d1117');
   console.log(JSON.stringify({ canvasDarkLightSwitch: 'passed' }));
   assert.equal(await page.locator('#fimel-hud-panel').count(), 0, 'Closed HUD must not cover content');
-  await page.getByRole('button', { name: 'SHOW M-HUD', exact: true }).click();
+  await page.getByRole('button', { name: '展开 M-HUD', exact: true }).click();
   await page.locator('#fimel-hud-panel').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#fimel-hud-panel a').count(), 9, 'Opening HUD retains its nine Minecraft slots');
-  await page.getByRole('button', { name: 'HIDE M-HUD', exact: true }).click();
+  await page.getByRole('button', { name: '收起 M-HUD', exact: true }).click();
   assert.equal(await page.locator('#fimel-hud-panel').count(), 0, 'Closing HUD removes the panel');
   const desktop = await page.evaluate(() => {
     const state = window.__performanceRoot.getState();

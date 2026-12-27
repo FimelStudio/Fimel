@@ -1,3 +1,4 @@
+import { hasSiteDelivery, LOCAL_CATALOGUE } from '../lib/public-resources';
 import { useEffect, useSyncExternalStore } from 'react';
 import { assetUrl, parseCatalogue } from '../content/projects';
 import type { Project } from '../content/projects';
@@ -11,7 +12,9 @@ let snapshot: CatalogueState = { status: 'idle', projects: [] };
 const listeners = new Set<() => void>();
 // Enabled only after reviewed R2 migration. Existing deployments keep the local contract.
 const publicPageUrl = document.querySelector<HTMLMetaElement>('meta[name="fimel-public-data"]')?.content;
-const remoteUrl: string = import.meta.env.VITE_CATALOGUE_URL || publicPageUrl || '';
+const mainSite = ['studiofimel.com','www.studiofimel.com'].includes(location.hostname);
+const remoteUrl: string = hasSiteDelivery ? LOCAL_CATALOGUE : import.meta.env.VITE_CATALOGUE_URL || publicPageUrl || (mainSite ? 'https://download.studiofimel.com/data/works.json' : '');
+const allowSnapshot = !mainSite && !publicPageUrl && (import.meta.env.DEV || import.meta.env.BASE_URL !== '/');
 let lastValidated = 0;
 let loading = false;
 let remoteSucceeded = false;
@@ -35,9 +38,9 @@ const loadCatalogue = async () => {
   loading = true;
   if (snapshot.status !== 'ready') publish({ ...snapshot, status: 'loading' });
   try {
-    if (remoteUrl && !/^https:\/\/download\.studiofimel\.com\/data\/works\.json$/.test(remoteUrl)) throw new Error('Unsupported public catalogue URL.');
+    if (remoteUrl && remoteUrl !== LOCAL_CATALOGUE && !/^https:\/\/download\.studiofimel\.com\/data\/works\.json$/.test(remoteUrl)) throw new Error('Unsupported public catalogue URL.');
     const response = await fetch(remoteUrl || assetUrl('works/catalogue.json'), { signal: AbortSignal.timeout(10_000),
-      ...(remoteUrl ? { cache: 'no-store' as const, headers: responseEtag ? { 'If-None-Match': responseEtag } : {} } : {}),
+      ...(remoteUrl ? { credentials: 'omit' as const, cache: 'no-store' as const, headers: responseEtag ? { 'If-None-Match': responseEtag } : {} } : {}),
     });
     if (response.status === 304 && snapshot.status === 'ready') { lastValidated = Date.now(); return; }
     if (!response.ok) throw new Error(`Catalogue returned HTTP ${response.status}`);
@@ -51,13 +54,20 @@ const loadCatalogue = async () => {
   } catch (error) {
     console.warn('Unable to load work catalogue:', error);
     // Never resurrect removed projects from the Git snapshot after any successful R2 read.
-    if (remoteUrl && !remoteSucceeded && !publicPageUrl) {
+    if (remoteUrl && !remoteSucceeded && allowSnapshot) {
       try {
         const fallback = await fetch(assetUrl('works/catalogue.json'), { signal: AbortSignal.timeout(10_000) });
         if (!fallback.ok) throw new Error('Fallback unavailable', { cause: error });
-        publish({ status: 'ready', projects: parseCatalogue(await fallback.json()), fallback: true });
+        const projects = parseCatalogue(await fallback.json()).map(project=>({
+          ...project, download:undefined, downloadUrl:undefined, downloadSlug:undefined,
+          latestReleaseRepo:undefined, fallbackDownload:undefined, releasePage:undefined, store:undefined,
+        }));
+        publish({ status: 'ready', projects, fallback: true });
       } catch { publish({ status: 'error', projects: [] }); }
-    } else if (snapshot.status !== 'ready') publish({ status: 'error', projects: [] });
+    } else if (snapshot.status !== 'ready' || !allowSnapshot) {
+      responseEtag = null;
+      publish({ status: 'error', projects: [] });
+    }
   } finally { loading = false; }
 };
 

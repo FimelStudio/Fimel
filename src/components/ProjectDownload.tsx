@@ -19,7 +19,7 @@ export function ProjectDownload({ project, mirror, onDownload: track, selectVers
     setStatus('loading');
     const controller = new AbortController();
     requestRef.current = controller;
-    const timeout = window.setTimeout(() => controller.abort('timeout'), 8_000);
+    const timeout = window.setTimeout(() => controller.abort('timeout'), project.fallbackDownload ? 2500 : 8000);
     try {
       const response = await fetch(`https://api.github.com/repos/${project.latestReleaseRepo}/releases/latest`, {
         headers: { Accept: 'application/vnd.github+json' }, signal: controller.signal,

@@ -45,6 +45,6 @@ export type PublicWorkDownloads = {
   segment: { objects:number; records:number; complete:boolean; nextCursor?:string };
   // Each response is one bounded history segment, never a silently truncated total.
   // Null means no events for this work in this segment; zero is a recorded zero.
-  works: Record<string, {downloadClicks:number|null}>;
+  works: Record<string, {downloadClicks:number|null; corrected?:boolean}>;
 };
 export type PublicWorkDownloadTotals = Pick<PublicWorkDownloads,'generatedAt'|'scope'|'revision'|'works'>;

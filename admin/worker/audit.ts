@@ -59,6 +59,8 @@ export function libraryChanges(before:Library,after:Library):AuditChange[] {
 }
 function operation(request:Request):string|undefined {
   const p=new URL(request.url).pathname.split('/').filter(Boolean).slice(1);
+  if(p[0]==='recalls'&&request.method==='PUT')return 'change-recall';
+  if(p[0]==='release-scans'&&request.method==='POST')return 'import-scans';
   if(p[0]==='library'&&p[1]==='order'&&p.length===2&&['PUT','POST'].includes(request.method))return request.method==='PUT'?'save-order':'publish-order';
   if(p[0]==='library'&&p.length===1&&request.method==='PUT')return 'save-library';
   if(p[0]==='works'&&p.length===2&&request.method==='PUT')return 'save-work';
@@ -119,6 +121,11 @@ export async function runAudited(request:Request,bucket:R2Bucket,email:string,ru
   };
   if(op==='restore-library'&&/^[a-zA-Z0-9-]{1,80}$/.test(p[2]??'')){const stored=await bucket.get(`backups/library/${p[2]}.json`);if(stored){const snapshot=await stored.json<{value:Library}>();if(validateLibrary(snapshot.value).length===0)changes.push(...libraryChanges(source.value,snapshot.value));}}
   let workId=['publish','unpublish','save-work','calibrate-downloads'].includes(op)?p[1]:undefined;const uploadId=p[0]==='uploads'&&p[1]!=='cleanup'?p[1]:undefined;
+  if(op==='change-recall'&&/^[a-zA-Z0-9-]{1,80}$/.test(p[1]??'')){
+    const input=await readJson(request.clone(),1024) as {blocked?:boolean};
+    workId=source.value.works.find(w=>w.project.slug===p[1])?.id??p[1];
+    changes.push({workId,slug:p[1],title:p[1],action:'updated',fields:[{name:'下载状态',before:'',after:input?.blocked?'紧急停发':'恢复下载'}]});
+  }
   if(op==='start-upload'){const input=await readJson(request.clone(),4096) as {workId?:string};if(source.value.works.some(w=>w.id===input.workId))workId=input.workId;}
   if(uploadId&&/^[a-zA-Z0-9-]{1,80}$/.test(uploadId)){const stored=await bucket.get(`uploads/sessions/${uploadId}.json`);if(stored)workId=(await stored.json<{workId:string}>()).workId;}
   let downloadCorrectionRequest:{value:number;operationId:string;reason?:string}|undefined;

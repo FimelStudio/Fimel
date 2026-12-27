@@ -1,3 +1,4 @@
+import { hasSiteDelivery } from '../lib/public-resources';
 import { useEffect, useSyncExternalStore } from 'react';
 import type { PublicWorkDownloadTotals } from '../content/work-events';
 import { readWorkDownloadTotals } from '../lib/work-downloads';
@@ -12,7 +13,7 @@ let refreshTimer:number|undefined;
 const subscribe=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
 const getSnapshot=()=>snapshot;
 const publish=(value:State)=>{snapshot=value;listeners.forEach(listener=>listener());};
-const endpoint=import.meta.env.DEV?'/api/work-downloads':'https://studiofimel.com/api/work-downloads';
+const endpoint=import.meta.env.DEV || hasSiteDelivery ?'/api/work-downloads':'https://studiofimel.com/api/work-downloads';
 
 async function load() {
   if(pending||Date.now()-checkedAt<60000)return;

@@ -3,6 +3,42 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {sumWorkEvents, workEventKey, type WorkEventDay} from '../../src/content/work-events';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import { collectWorkEvent, writeEvents, type WorkEvent } from '../../src/lib/work-event-worker';
+
+test('队列只收到校验后的事件，存储不可用时拒绝确认且不写入公开桶',async()=>{
+  const queued:WorkEvent[]=[];
+  const queue={send:async(event:WorkEvent)=>{queued.push(event);}};
+  const id=crypto.randomUUID();
+  const submit=(target:typeof queue)=>collectWorkEvent(new Request('https://studiofimel.com/api/work-events',{
+    method:'POST',headers:{Origin:'https://studiofimel.com','Content-Type':'application/json','X-Fimel-Event':id,'cf-connecting-ip':'192.0.2.99'},
+    body:JSON.stringify({slug:'public-work',kind:'download',language:'zh'}),
+  }),{
+    get:async(key:string)=>{
+      assert.equal(key,'data/works.json');
+      return {json:async()=>({projects:[{slug:'public-work',status:'released',downloadUrl:'https://download.studiofimel.com/works/tools/public-work/release/test.zip'}]})};
+    },
+  } as unknown as Parameters<typeof writeEvents>[0],{limit:async()=>({success:true})},target);
+  assert.equal((await submit(queue)).status,204);
+  assert.deepEqual(queued,[{date:queued[0].date,id,slug:'public-work',kind:'download',language:'zh'}]);
+  assert.equal((await submit({send:async()=>{throw Error('test queue unavailable');}})).status,503);
+});
+
+test('队列批量写入并在限流或重复投递时保留准确计数',async()=>{
+  let raw='',attempts=0;
+  const bucket={
+    get:async()=>raw?{etag:'v1',json:async()=>JSON.parse(raw)}:null,
+    put:async(_key:string,data:string)=>{if(++attempts===1)throw Error('rate limited');raw=data;return {};},
+  } as unknown as Parameters<typeof writeEvents>[0];
+  const group:WorkEvent[]=[
+    {id:crypto.randomUUID(),date:'2026-12-10',slug:'a',kind:'download',language:'ja'},
+    {id:crypto.randomUUID(),date:'2026-12-10',slug:'b',kind:'view'},
+  ];
+  await writeEvents(bucket,[...group,group[1]]);
+  await writeEvents(bucket,group);
+  assert.equal(attempts,2);
+  assert.deepEqual(JSON.parse(raw).works,{a:{views:0,downloadClicks:1,downloadLanguages:{ja:1}},b:{views:1,downloadClicks:0}});
+});
+
 let mf:Miniflare;
 before(async()=>{const bundle=await build({stdin:{contents:"import {collectWorkEvent} from './src/lib/work-event-worker';export default{fetch(request,env){return collectWorkEvent(request,env.PUBLIC,env.METRICS_LIMITER)}}",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'browser'});mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-10-12',r2Buckets:['PUBLIC'],ratelimits:{METRICS_LIMITER:{namespace_id:'11002',simple:{limit:45,period:60}}}}));await mf.ready;await(await mf.getR2Bucket('PUBLIC')).put('data/works.json',JSON.stringify({projects:[{slug:'public-work',status:'released',downloadUrl:'https://download.studiofimel.com/works/tools/public-work/1/a.zip'},{slug:'developing',status:'development'},{slug:'version-only',status:'released'},{slug:'store-only',status:'released',store:'https://example.com/store'},{slug:'release-page',status:'released',releasePage:'https://example.com/releases'}],releases:{'version-only':[{status:'released',files:[{publicUrl:'https://download.studiofimel.com/works/datapacks/version-only/v1/a.zip'}]}]}}));});
 after(async()=>{await mf?.dispose();});

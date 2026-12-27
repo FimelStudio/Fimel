@@ -16,11 +16,11 @@ before(async()=>{
   const bundle=await build({stdin:{contents:"import {publicWorkDownloads} from './src/lib/work-event-worker';export default{fetch(request,env,ctx){return publicWorkDownloads(request,env.PUBLIC,env.METRICS_LIMITER,ctx)}}",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'browser'});
   mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-07-28',r2Buckets:['PUBLIC'],ratelimits:{METRICS_LIMITER:{namespace_id:'11002',simple:{limit:45,period:60}}}}));
   const workerBundle=await build({stdin:{contents:"import worker from './src/worker';export default{fetch(request,env,ctx){env.ASSETS={fetch:()=>new Response('static-asset')};return worker.fetch(request,env,ctx)}}",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'browser'});
-  routed=new Miniflare(convertV4MiniflareOptions({modules:true,script:workerBundle.outputFiles[0].text,compatibilityDate:'2026-07-28',r2Buckets:['PUBLIC'],ratelimits:{METRICS_LIMITER:{namespace_id:'11002',simple:{limit:45,period:60}}}}));
+  routed=new Miniflare(convertV4MiniflareOptions({modules:true,script:workerBundle.outputFiles[0].text,compatibilityDate:'2026-07-28',r2Buckets:['PUBLIC','METRICS'],ratelimits:{METRICS_LIMITER:{namespace_id:'11002',simple:{limit:45,period:60}}}}));
   await Promise.all([mf.ready,routed.ready]);
   for(const runtime of [mf,routed]){
-    const bucket=await runtime.getR2Bucket('PUBLIC');
-    await bucket.put('data/works.json',JSON.stringify(manifest));
+    const bucket=await runtime.getR2Bucket(runtime===routed?'METRICS':'PUBLIC');
+    await (await runtime.getR2Bucket('PUBLIC')).put('data/works.json',JSON.stringify(manifest));
     await bucket.put(workEventKey(today),JSON.stringify({date:today,works:{'public-work':{views:10,downloadClicks:7,downloadLanguages:{zh:4,ja:2,en:1}},'view-only':{views:1,downloadClicks:0},'private-draft':{views:500,downloadClicks:400}}}));
     await bucket.put(workEventKey(dateAgo(29)),JSON.stringify({date:dateAgo(29),works:{'public-work':{views:4,downloadClicks:4}}}));
     await bucket.put(workEventKey(dateAgo(30)),JSON.stringify({date:dateAgo(30),works:{'public-work':{views:99,downloadClicks:999}}}));
@@ -64,7 +64,7 @@ test('公共接口固定前缀、安全 CORS、方法及分页参数边界拒绝
 test('Worker 路由返回 JSON，内部缓存命中避免重读日记录，外部禁缓存，普通静态路由仍交给 ASSETS',async()=>{
   const response=await routed.dispatchFetch('https://studiofimel.com/api/work-downloads');assert.equal(response.status,200);
   const original=await response.json();
-  const bucket=await routed.getR2Bucket('PUBLIC');
+  const bucket=await routed.getR2Bucket('METRICS');
   await bucket.put(workEventKey(today),JSON.stringify({date:today,works:{'public-work':{views:1,downloadClicks:9999}}}));
   const cached=await routed.dispatchFetch('https://studiofimel.com/api/work-downloads',{headers:{Origin:'https://fimelstudio.github.io'}});
   assert.deepEqual(await cached.json(),original);assert.equal(cached.headers.get('access-control-allow-origin'),'https://fimelstudio.github.io');
@@ -82,8 +82,9 @@ test('预热缓存后立即下架作品，下一次 GET 不再返回旧slug或�
   const data=await response.json() as {works:Record<string,unknown>};
   assert.deepEqual(Object.keys(data.works),['view-only','untouched']);
   assert.ok(!JSON.stringify(data).includes('public-work'));assert.ok(!JSON.stringify(data).includes('private-draft'));
-  // The API has no PRIVATE binding and the historical public object remains untouched.
-  const day=await bucket.get(workEventKey(today));assert.equal((await day!.json() as {works:Record<string,{downloadClicks:number}>}).works['public-work'].downloadClicks,9999);
+  // The API has no Admin PRIVATE binding. Raw events never enter the download bucket.
+  assert.equal(await bucket.head(workEventKey(today)), null);
+  const day=await (await routed.getR2Bucket('METRICS')).get(workEventKey(today));assert.equal((await day!.json() as {works:Record<string,{downloadClicks:number}>}).works['public-work'].downloadClicks,9999);
   assert.equal((await routed.dispatchFetch(`https://studiofimel.com/api/work-downloads?cursor=${await encodeHistoryCursor('old-cursor')}&revision=${warmData.revision}`)).status,409);
   await bucket.delete('data/works.json');
   assert.equal((await routed.dispatchFetch('https://studiofimel.com/api/work-downloads')).status,503);

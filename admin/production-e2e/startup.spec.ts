@@ -3,6 +3,7 @@ import {makeWork} from '../shared/model';
 test('production CSP permits startup and editing; weakened CDN ETag does not cause false conflicts',async({page})=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   const response=await page.goto('/');expect(response?.headers()['content-security-policy']).not.toContain('unsafe-eval');
+  expect(response?.headers()['content-security-policy']).not.toMatch(/script-src [^;]*'unsafe-inline'/);
   await expect(page.getByRole('heading',{name:'作品库',exact:true})).toBeVisible();
   await expect(page.getByLabel('当前登录用户')).toHaveText('预览账号');
   for (const width of [2560,1920,1440,768,390,320]) {
@@ -18,6 +19,42 @@ test('production CSP permits startup and editing; weakened CDN ETag does not cau
   await page.getByRole('button',{name:'保存草稿',exact:true}).first().click();
   await expect(page.getByText('草稿已保存到私有存储。')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('手机端导入审核凭证，停发先确认标识，再验证并保留操作版本',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  let verified=false;
+  let attempts=0;
+  await page.route('**/api/release-scans',async route=>{
+    expect(route.request().postDataJSON()).toEqual(['test.receipt.value']);
+    await route.fulfill({json:{receipts:[{}]}});
+  });
+  await page.route('**/api/recalls/preview-safe',async route=>{
+    const request=route.request();
+    if(request.method()==='GET')return route.fulfill({json:{blocked:false,etag:'"before"'}});
+    expect(request.headers()['if-match']).toBe('"before"');
+    expect(request.postDataJSON()).toEqual({slug:'preview-safe',blocked:true});
+    attempts++;
+    if(attempts===1)return route.fulfill({status:428,json:{kind:'step-up'}});
+    verified=request.headers()['x-fimel-otp']==='123456';
+    return route.fulfill({json:{blocked:true,etag:'"after"'}});
+  });
+  await page.goto('/');
+  await page.getByRole('button',{name:'新建作品',exact:true}).click();
+  await page.getByLabel('作品名称',{exact:true}).fill('手机发行审核验收');
+  await page.getByLabel('稳定 slug').fill('preview-safe');
+  await page.getByRole('button',{name:'保存草稿',exact:true}).first().click();
+  await page.locator('.release-security summary').click();
+  const panel=page.locator('.release-security');
+  await expect(panel.getByRole('button',{name:'紧急停发'})).toBeVisible();
+  await panel.getByLabel('导入审核凭证').setInputFiles({name:'审核文件.jwt',mimeType:'text/plain',buffer:Buffer.from('test.receipt.value')});
+  await expect(panel).toContainText('已验证并导入 1 份凭证');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  page.on('dialog',async dialog=>dialog.accept(dialog.message().includes('身份验证器')?'123456':'preview-safe'));
+  await panel.getByRole('button',{name:'紧急停发'}).click();
+  await expect(panel.getByRole('button',{name:/恢复下载/})).toBeVisible();
+  expect(attempts).toBe(2);
+  expect(verified).toBe(true);
 });
 
 test('identity loading failure is visible and never pretends to be another administrator',async({page})=>{
@@ -67,7 +104,9 @@ test('生产构建发现新版本时保留编辑，保存成功后才刷新',asy
   let writes=0;
   await page.route('**/api/works/*',async route=>{writes++;const {work}=route.request().postDataJSON();await route.fulfill({json:{saved:true,etag:'"new-version"',library:{schemaVersion:1,works:[work]},public:{schemaVersion:2,publicationId:'empty',projects:[],releases:{}},publicEtag:'"empty"'}});});
   const startup=await page.goto('/');const html=await startup!.text();await page.getByRole('button',{name:'新建作品',exact:true}).click();await page.getByLabel('作品名称',{exact:true}).fill('刷新前保留的编辑');await page.getByLabel('稳定 slug').fill('retain-on-update');
-  await page.route('http://127.0.0.1:4177/',async route=>{if(route.request().isNavigationRequest())return route.continue();await route.fulfill({status:200,contentType:'text/html',body:html.replace(/src="[^"]+\.js"/,'src="/assets/new-release.js"')});});
+  const moduleSrc=await page.locator('script[type="module"][src]').first().getAttribute('src');
+  expect(moduleSrc).toMatch(/^\/assets\/index-.+\.js$/);
+  await page.route('http://127.0.0.1:4177/',async route=>{if(route.request().isNavigationRequest())return route.continue();await route.fulfill({status:200,contentType:'text/html',body:html.replace(moduleSrc!,'/assets/new-release.js')});});
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await expect(page.getByText('后台已有新版本。',{exact:false})).toBeVisible();await expect(page.getByLabel('作品名称',{exact:true})).toHaveValue('刷新前保留的编辑');expect(writes).toBe(0);
   await page.getByRole('button',{name:'保存全部草稿并刷新',exact:true}).click();await expect(page.getByRole('heading',{name:'作品库',exact:true})).toBeVisible();expect(writes).toBe(1);

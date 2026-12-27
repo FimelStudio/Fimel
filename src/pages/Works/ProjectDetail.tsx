@@ -69,11 +69,6 @@ function Detail({ project: source, releases, discordUrl }: { project: Project; r
   const date = (value?: string) => formatProjectDate(value, language, t('project.unknown'));
 
   useEffect(() => { recordWorkEvent(project.slug, 'view'); }, [project.slug]);
-  useEffect(() => {
-    const previous = document.title;
-    document.title = `${title} | Fimel`;
-    return () => { document.title = previous; };
-  }, [title]);
 
   const buttonBase = 'hover-target inline-flex items-center gap-2 min-h-12 px-4 rounded-sm border border-obsidian/20 dark:border-line text-sm hover:border-obsidian dark:hover:border-content-muted active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link transition-all';
   const secondaryButton = `${buttonBase} bg-white/80 dark:bg-surface-raised`;
@@ -312,5 +307,5 @@ export function ProjectDetail() {
   if (status === 'idle' || status === 'loading') return <div role="status" className="pt-40 pb-24 px-6 min-h-[75dvh] max-w-[1320px] mx-auto text-gray-600 dark:text-content-muted">{t('catalogue.loading')}</div>;
   if (status === 'error') return <div role="alert" className="pt-40 pb-24 px-6 min-h-[75dvh]"><p>{t('catalogue.error')}</p><button type="button" onClick={() => void retry()} className="mt-4 min-h-11 border border-current px-4">{t('catalogue.retry')}</button></div>;
   if (!project) return <div className="pt-40 pb-24 px-6 min-h-[75dvh] max-w-[1320px] mx-auto text-obsidian dark:text-content"><h1 className="text-3xl font-bold">{t('project.not_found')}</h1><Link to="/works" className="inline-flex items-center gap-2 mt-5 min-h-11"><ArrowLeft size={16} />{t('project.back')}</Link></div>;
-  return <>{fallback && <p role="status" className="px-6 pt-28 text-sm text-content-muted">{t('catalogue.fallback')}</p>}<Detail key={project.slug} project={project} releases={releases?.[project.slug]} discordUrl={site?.contact.discord} /></>;
+  return <>{fallback && <p role="status" className="px-6 pt-28 text-sm text-content-muted">{t('catalogue.fallback')} <time>{__FIMEL_BUILD_DATE__}</time> <button type="button" className="underline" onClick={() => void retry()}>{t('catalogue.retry')}</button></p>}<Detail key={project.slug} project={project} releases={releases?.[project.slug]} discordUrl={site?.contact.discord} /></>;
 }

@@ -1,3 +1,4 @@
+import { deliveryUrl } from '../lib/public-resources';
 import type { TFunction } from 'i18next';
 import projectTags from './project-tags.json' with { type: 'json' };
 
@@ -47,7 +48,7 @@ export interface Project {
 }
 
 export function assetUrl(path: string): string {
-  if (/^https?:\/\//.test(path)) return path;
+  if (/^https?:\/\//.test(path)) return deliveryUrl(path);
   return `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`;
 }
 

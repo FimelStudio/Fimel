@@ -1,3 +1,4 @@
+import { siteResource } from './public-resources';
 import { Marked } from 'marked';
 import { documentationBlocks, plainHeading } from '../content/documentation-markdown';
 import { inlineImages } from '../content/markdown-images';
@@ -5,7 +6,7 @@ import { privateDocsImageUrl } from '../content/docs';
 import { legacyPublicPath, unsafeUrlCharacters } from './public-routing';
 
 export const PUBLIC_ORIGIN = 'https://studiofimel.com';
-export const DOWNLOAD_ORIGIN = 'https://download.studiofimel.com';
+export { DOWNLOAD_ORIGIN } from './public-resources';
 export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
 
 /** Author links are rendered, never fetched by the server. */
@@ -25,7 +26,7 @@ export function publicMarkdown(source: string, base: string, pageUrl = PUBLIC_OR
   const headingIds = new Set<string>();
   const image = (src: string, alt: string, title?: string | null, width?: number, height?: number) => {
     const url = publicUrl(src, base, true);
-    return url ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}"${title ? ` title="${escapeHtml(title)}"` : ''}${width ? ` width="${width}"` : ''}${height ? ` height="${height}"` : ''} loading="lazy" decoding="async">` : escapeHtml(alt);
+    return url ? `<img src="${escapeHtml(siteResource(url))}" alt="${escapeHtml(alt)}"${title ? ` title="${escapeHtml(title)}"` : ''}${width ? ` width="${width}"` : ''}${height ? ` height="${height}"` : ''} loading="lazy" decoding="async">` : escapeHtml(alt);
   };
   const parser = new Marked({ gfm: true, async: false, renderer: {
     heading({ tokens, depth, text }) {
@@ -44,7 +45,7 @@ export function publicMarkdown(source: string, base: string, pageUrl = PUBLIC_OR
     image({ href, text, title }) { return image(href, text, title); },
     link({ href, title, tokens }) {
       const url = publicUrl(href, href.startsWith('#') && !href.startsWith('#/') ? pageUrl : base), label = this.parser.parseInline(tokens);
-      return url ? `<a href="${escapeHtml(url)}"${title ? ` title="${escapeHtml(title)}"` : ''}>${label}</a>` : label;
+      return url ? `<a href="${escapeHtml(siteResource(url))}"${title ? ` title="${escapeHtml(title)}"` : ''}>${label}</a>` : label;
     },
   } });
   return documentationBlocks(source).map(block => block.kind === 'markdown'

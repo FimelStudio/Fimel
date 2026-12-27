@@ -51,7 +51,7 @@ function RoutePage({ children }: { children: ReactNode }) {
 
 function App() {
   return (
-    <Router>
+    <Router useTransitions={false}>
       <Routes>
         <Route path="/" element={<Layout />}>
           <Route index element={<RoutePage><Home /></RoutePage>} />

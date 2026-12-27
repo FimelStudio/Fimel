@@ -27,8 +27,10 @@ import { docsRoute } from './docs';
 import { workDownloadHistoryPage } from '../../src/lib/work-event-worker';
 import { scheduledStorageCleanup, storageRoute } from './storage-cleanup';
 import { withStorageWriter } from './storage-gate';
-export type AdminEnv = Env & ServerSecrets & AnalyticsSecrets;
-export async function handle(request: Request, env: AdminEnv, ctx: AccessContext): Promise<Response> {
+import { checkReleases, recallRoute, saveReceipts } from './release-security';
+import { sensitive, stepUp, stepUpEnabled, type StepUpEnv } from './step-up';
+export type AdminEnv = Env & ServerSecrets & AnalyticsSecrets & StepUpEnv & { RELEASE_SCAN_PUBLIC_KEY?: string };
+export async function handle(request: Request, env: AdminEnv, ctx: AccessContext, localTest = false): Promise<Response> {
   const requestId = crypto.randomUUID();
   const started = Date.now();
   const url = new URL(request.url);
@@ -38,11 +40,14 @@ export async function handle(request: Request, env: AdminEnv, ctx: AccessContext
   try {
     const email = await authenticate(request, env, ctx);
     protectWrite(request, env.ADMIN_ORIGIN);
+    if (!localTest && sensitive(url.pathname, request.method) && stepUpEnabled(env.ADMIN_STEP_UP_ENABLED)) {
+      await stepUp(request, env, email);
+    }
     if (!url.pathname.startsWith('/api/')) {
       if (!['GET', 'HEAD'].includes(request.method)) throw new ApiError(405, '不支持此方法。');
       response = await env.ASSETS.fetch(request);
     } else {
-      const run = () => runAudited(request, env.PRIVATE, email, source => route(request, env, email, source));
+      const run = () => runAudited(request, env.PRIVATE, email, source => route(request, env, email, localTest, source));
       response = write && !url.pathname.startsWith('/api/storage/') && url.pathname!=='/api/storage' ? await withStorageWriter(env.PRIVATE,run,requestId) : await run();
     }
   } catch (error) {
@@ -50,6 +55,8 @@ export async function handle(request: Request, env: AdminEnv, ctx: AccessContext
     response = json({ error: error instanceof ApiError ? error.message : '存储服务暂时不可用，操作未确认成功。', requestId, ...(error instanceof ApiError ? error.details : {}) }, error instanceof ApiError ? error.status : 503);
   }
   const secured = new Response(response.body, response);
+  secured.headers.set('Strict-Transport-Security', 'max-age=86400');
+  secured.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   secured.headers.set('X-Content-Type-Options', 'nosniff');
   secured.headers.set('Referrer-Policy', 'same-origin');
   secured.headers.set('X-Frame-Options', 'DENY');
@@ -60,13 +67,17 @@ export async function handle(request: Request, env: AdminEnv, ctx: AccessContext
   secured.headers.append('Content-Security-Policy', ADMIN_CSP);
   return secured;
 }
-async function route(request: Request, env: AdminEnv, email: string, source?:AuditedSource): Promise<Response> {
+async function route(request: Request, env: AdminEnv, email: string, localTest: boolean, source?:AuditedSource): Promise<Response> {
   const path = new URL(request.url).pathname.split('/').filter(Boolean).slice(1);
   const method = request.method;
+  if (path[0] === 'release-scans' && path.length === 1 && method === 'POST') return saveReceipts(request,env);
+  if (path[0] === 'recalls' && path.length === 2 && /^[a-zA-Z0-9-]{1,80}$/.test(path[1])) return recallRoute(request,env,path[1]);
   if (path[0] === 'storage') return storageRoute(request,env,path.slice(1),email);
   if (path[0] === 'docs') return docsRoute(request, env, path.slice(1), email);
-  if (path[0] === 'download-corrections' && path.length === 2 && /^[a-zA-Z0-9-]{1,80}$/.test(path[1])) return downloadCorrectionRoute(request, env.PRIVATE, env.PUBLIC, path[1], source?.recordDownloadCorrection, source?.downloadCorrectionInput);
-  if (path[0] === 'work-downloads' && path.length === 1) return workDownloadHistoryPage(request, env.PUBLIC);
+  if (['download-corrections','work-downloads','analytics'].includes(path[0]) && !env.METRICS)
+    throw new ApiError(503,'私有统计存储尚未配置。');
+  if (path[0] === 'download-corrections' && path.length === 2 && /^[a-zA-Z0-9-]{1,80}$/.test(path[1])) return downloadCorrectionRoute(request, env.PRIVATE, env.PUBLIC, path[1], source?.recordDownloadCorrection, source?.downloadCorrectionInput, env.METRICS);
+  if (path[0] === 'work-downloads' && path.length === 1) return workDownloadHistoryPage(request, env.PUBLIC, undefined, undefined, env.METRICS);
   if(path[0]==='site'&&(path.length===1||path.length===2&&path[1]==='publish'))return siteRoute(request,env.PRIVATE,env.PUBLIC,path.length===2,source?.recordSiteChange);
   if (path[0] === 'published' && path.length === 2 && method === 'GET' && /^[a-zA-Z0-9-]{1,80}$/.test(path[1])) return publishedPreview(path[1],env.PRIVATE,env.PUBLIC);
   if (path[0] === 'works' && path.length === 2 && method === 'PUT' && /^[a-zA-Z0-9-]{1,80}$/.test(path[1])) return saveWork(request, env.PRIVATE, env.PUBLIC, path[1],source?.recordWorkChange,source?.library);
@@ -82,9 +93,9 @@ async function route(request: Request, env: AdminEnv, email: string, source?:Aud
     return json(await metrics(request,env));
   }
   if (path[0] === 'analytics' && path.length === 1 && method === 'GET') {
-    if (new URL(request.url).searchParams.get('days') === 'all') return json(await workHistoryPage(request,env.PUBLIC));
+    if (new URL(request.url).searchParams.get('days') === 'all') return json(await workHistoryPage(request,env.METRICS));
     const feed=await metrics(request,env);const days:string[]=[];for(let d=new Date(feed.from);d.getTime()<Date.parse(feed.to);d.setUTCDate(d.getUTCDate()+1))days.push(d.toISOString().slice(0,10));
-    const records=await Promise.all(days.map(async date=>{const stored=await env.PUBLIC.get(workEventKey(date));return stored?stored.json<WorkEventDay>():null;}));
+    const records=await Promise.all(days.map(async date=>{const stored=await env.METRICS.get(workEventKey(date));return stored?stored.json<WorkEventDay>():null;}));
     const workEvents=records.flatMap(day=>day?Object.entries(day.works).map(([slug,c])=>({date:day.date,slug,...c})):[]);
     return json({...feed,workEvents,workEventsAvailable:records.some(Boolean)});
   }
@@ -160,6 +171,7 @@ async function route(request: Request, env: AdminEnv, email: string, source?:Aud
         const upload=active?await active.json<Upload>():null;
         if(upload?.workId===work.id&&Date.parse(upload.expiresAt)>Date.now())throw new ApiError(409,'此作品仍有未完成上传，请完成或取消会话后再发布。');
       }
+      await checkReleases(env,work.project,work.versions.filter(v=>v.status==='released').flatMap(v=>v.files),published.value,localTest);
       const prepared = await publishedWork(work, env.PRIVATE, env.PUBLIC, publicationId, existingPublishedDate);
       // Editing one work must not implicitly publish a separate library reorder.
       const index = published.value.projects.findIndex(p => p.slug === slug);
@@ -197,6 +209,10 @@ async function route(request: Request, env: AdminEnv, email: string, source?:Aud
     const published = await publicState(env.PUBLIC); expectMatch(request, published.etag, 'x-public-etag');
     const value = snapshot.value as PublicManifest; value.publicationId = crypto.randomUUID();
     for (const project of value.projects) {
+      const files = (value.releases[project.slug] ?? []).flatMap(v=>v.files);
+      if (project.downloadUrl && project.downloadUrl !== published.value.projects.find(p=>p.slug===project.slug)?.downloadUrl &&
+          !files.some(file=>file.publicUrl===project.downloadUrl) && !localTest) throw new ApiError(422,'恢复包含未经审核的主下载文件。');
+      await checkReleases(env,project,files,published.value,localTest);
       if (project.downloadUrl && !await env.PUBLIC.head(new URL(project.downloadUrl).pathname.slice(1))) throw new ApiError(422, '恢复引用的下载文件缺失。');
       for (const path of Object.values(project.content)) for (const url of typeof path === 'string' ? [path] : Object.values(path ?? {})) {
         if (url.startsWith('https://download.studiofimel.com/') && !await env.PUBLIC.head(new URL(url).pathname.slice(1))) throw new ApiError(422, '恢复引用的正文缺失。');

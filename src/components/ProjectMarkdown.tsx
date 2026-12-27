@@ -5,6 +5,7 @@ import { remarkImages } from '../content/remark-images';
 import { MarkdownImage } from './MarkdownImage';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { deliveryUrl } from '../lib/public-resources';
 import { assetUrl } from '../content/projects';
 import { ProjectGallery, type ProjectGalleryImage } from './ProjectGallery';
 
@@ -14,7 +15,7 @@ function resolveContentUrl(value: string | undefined, base: URL, image = false):
   try {
     const url = new URL(value, base);
     if (!['https:', 'http:', ...(image ? [] : ['mailto:'])].includes(url.protocol)) return;
-    return url.href;
+    return deliveryUrl(url.href);
   } catch { return; }
 }
 
@@ -53,7 +54,7 @@ export function ProjectMarkdown({ path }: { path: string }) {
   }, [path, attempt]);
   if (error) return <div role="alert" className="py-10"><p>{t('project.content_error')}</p><button type="button" onClick={() => { setError(false); setAttempt((value) => value + 1); }} className="mt-4 border border-current px-5 min-h-11">{t('project.retry')}</button></div>;
   if (content === null) return <div role="status" aria-label={t('project.loading')} className="space-y-4 py-3"><div className="h-7 w-1/2 bg-obsidian/5 dark:bg-surface-raised animate-pulse motion-reduce:animate-none" /><div className="h-28 bg-obsidian/5 dark:bg-surface-raised animate-pulse motion-reduce:animate-none" /></div>;
-  const fileUrl = new URL(assetUrl(path), window.location.origin);
+  const fileUrl = new URL(/^https?:\/\//.test(path) ? path : assetUrl(path), window.location.origin);
   return <ProjectMarkdownBody content={content} fileUrl={fileUrl} />;
 }
 
@@ -87,7 +88,7 @@ export function ProjectMarkdownBody({ content, fileUrl, resolveAsset }: {
     a: ({ href, children }) => {
       if (inRouter && !resolveAsset && href?.startsWith('#/')) return <Link to={href.slice(1)}>{children}</Link>;
       const resolved = resolveContentUrl(href, fileUrl);
-      const external = resolved ? new URL(resolved).origin !== window.location.origin : false;
+      const external = resolved ? new URL(resolved, window.location.origin).origin !== window.location.origin : false;
       return <a href={resolved} target={external ? '_blank' : undefined} rel={external ? 'noopener noreferrer' : undefined} download={resolved && /\.(jar|zip)(?:\?|$)/i.test(resolved) && !external ? true : undefined}>{children}</a>;
     },
     img: ({ src, alt, title, width, height }) => <MarkdownImage src={resolveContentUrl(typeof src === 'string' ? src : undefined, fileUrl, true)} alt={alt} title={title} width={width} height={height}/>,

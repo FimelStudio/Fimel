@@ -63,11 +63,11 @@ function idempotentResult(value: DownloadCorrections, slug: string, operationId:
   return previous[1];
 }
 
-export async function downloadCorrectionRoute(request: Request, privateBucket: R2Bucket, publicBucket: R2Bucket, workId: string, record?: RecordDownloadCorrection, candidate?: { value: unknown } | { error: unknown }): Promise<Response> {
+export async function downloadCorrectionRoute(request: Request, privateBucket: R2Bucket, publicBucket: R2Bucket, workId: string, record?: RecordDownloadCorrection, candidate?: { value: unknown } | { error: unknown }, metricsBucket: R2Bucket = publicBucket): Promise<Response> {
   if (!['GET', 'PUT'].includes(request.method)) throw new ApiError(405, '下载量校正接口仅支持 GET / PUT。');
   const work = await eligibleWork(privateBucket, publicBucket, workId);
   const slug = work.project.slug;
-  const registry = await registryState(publicBucket);
+  const registry = await registryState(metricsBucket);
   const respond = (correction: DownloadCorrection | null, etag: string) => json({ workId, slug, correction } satisfies Omit<DownloadCorrectionState, 'etag'>, 200, etag);
   if (request.method === 'GET') return respond(Object.hasOwn(registry.value.works, slug) ? registry.value.works[slug] : null, registry.etag);
   if (candidate && 'error' in candidate) throw candidate.error;
@@ -81,20 +81,20 @@ export async function downloadCorrectionRoute(request: Request, privateBucket: R
   expectMatch(request, registry.etag);
   const now = new Date().toISOString();
   const date = now.slice(0, 10);
-  const correction: DownloadCorrection = { value: input.value, date, anchorClicks: await todayClicks(publicBucket, date, slug), updatedAt: now, operationId: input.operationId };
+  const correction: DownloadCorrection = { value: input.value, date, anchorClicks: await todayClicks(metricsBucket, date, slug), updatedAt: now, operationId: input.operationId };
   const next: DownloadCorrections = { schemaVersion: 1, works: { ...registry.value.works, [slug]: correction } };
   if (Object.keys(next.works).length > 1000 || new TextEncoder().encode(JSON.stringify(next)).byteLength > MAX_JSON_SIZE) {
     throw new ApiError(422, '下载量校正记录已达到容量上限，未修改任何数据。');
   }
   record?.(work, Object.hasOwn(registry.value.works, slug) ? registry.value.works[slug] : null, correction, input.reason);
   try {
-    const saved = await putJson(publicBucket, DOWNLOAD_CORRECTIONS_KEY, next, registry.etag);
+    const saved = await putJson(metricsBucket, DOWNLOAD_CORRECTIONS_KEY, next, registry.etag);
     return respond(correction, saved.httpEtag);
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 409) throw error;
     // The first response may have been lost, or an identical retry may have won
     // the conditional write. Never re-anchor that operation to a later click.
-    const latest = await registryState(publicBucket);
+    const latest = await registryState(metricsBucket);
     const sameOperation = idempotentResult(latest.value, slug, input.operationId, input.value);
     if (sameOperation) {
       // A competing identical request may have captured an earlier click

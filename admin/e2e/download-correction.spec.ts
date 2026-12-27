@@ -77,7 +77,7 @@ async function clickDownload() {
 test('独立校正真实R2下载数，后续点击继续增加，刷新保留且不保存作品正文，日志可见', async ({ page }) => {
   await openWork(page); const panel = section(page);
   await expect(panel.getByTestId('current-download-count')).toHaveText('1,006');
-  await expect(panel).toContainText('独立修改统计，确认后直接更新官网，无需重新发布作品。');
+  await expect(panel).toContainText('设置当前下载数，后续点击继续累加，无需重新发布作品。');
   await page.getByLabel('简短介绍', { exact: true }).fill('尚未保存的正文关联字段');
   await panel.getByLabel('校正原因', { exact: true }).fill('补录历史下载量');
   await confirm(page, '5000');

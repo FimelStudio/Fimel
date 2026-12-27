@@ -84,7 +84,7 @@ async function publishAsset(work: Work, asset: Asset, priv: R2Bucket, pub: R2Buc
     try {
       if (!validSource(source) || source.httpEtag !== verified.httpEtag) throw new ApiError(409, '资源在发布校验期间已改变，请重新核对。');
       const result = await pub.put(key, source.body, { sha256: asset.sha256, onlyIf: { etagDoesNotMatch: '*' },
-        httpMetadata: { contentType: asset.mime, cacheControl: 'public, max-age=31536000, immutable', ...(versionId ? { contentDisposition: `attachment; filename="${asset.name}"; filename*=UTF-8''${encodeURIComponent(asset.displayName??asset.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase())}` } : {}) },
+        httpMetadata: { contentType: asset.mime, cacheControl: versionId ? 'private, no-store' : 'public, max-age=31536000, immutable', ...(versionId ? { contentDisposition: `attachment; filename="${asset.name}"; filename*=UTF-8''${encodeURIComponent(asset.displayName??asset.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase())}` } : {}) },
         customMetadata: { sha256: asset.sha256, assetId: asset.id } });
       if (!result) throw new ApiError(409, '目标文件已存在，未覆盖。');
     } finally {

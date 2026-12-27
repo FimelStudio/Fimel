@@ -34,11 +34,12 @@ interface CommandItem {
 }
 
 interface CommandPaletteProps {
+  allowHud: boolean;
   isDark: boolean;
   onSetTheme: (dark: boolean) => void;
 }
 
-export const CommandPalette: React.FC<CommandPaletteProps> = ({ isDark, onSetTheme }) => {
+export const CommandPalette: React.FC<CommandPaletteProps> = ({ isDark, onSetTheme, allowHud }) => {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -173,7 +174,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isDark, onSetThe
       fn();
     };
 
-    return [
+    const commands: CommandItem[] = [
       {
         id: 'cmd-summon-tnt',
         group: 'command',
@@ -320,7 +321,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isDark, onSetThe
         run: runAndClose(() => dispatchSceneCommand('replay-intro')),
       },
     ];
-  }, [f3Open, hudOpen, isDark, locale, location.pathname, navigate, onSetTheme, projects, soundEnabled]);
+    return allowHud ? commands : commands.filter(item => item.id !== 'cmd-hud');
+  }, [allowHud, f3Open, hudOpen, isDark, locale, location.pathname, navigate, onSetTheme, projects, soundEnabled]);
 
   const workItems = useMemo<CommandItem[]>(() => projects.map((project) => {
     const { title, summary, tags } = projectCopy(project, t, language);

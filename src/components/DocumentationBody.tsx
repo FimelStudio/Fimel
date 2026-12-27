@@ -1,3 +1,4 @@
+import { deliveryUrl } from '../lib/public-resources';
 import { useMemo, type ReactNode } from 'react';
 import Markdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -21,7 +22,7 @@ export function DocumentationBody({ content, fileUrl, resolveImage }: { content:
       value = preview ? new URL(preview, window.location.origin).href : undefined;
     }
     if (!value) return undefined;
-    try { const url = new URL(value, base); return ['https:', 'http:', ...(image ? [] : ['mailto:'])].includes(url.protocol) ? url.href : undefined; } catch { return undefined; }
+    try { const url = new URL(value, base); return ['https:', 'http:', ...(image ? [] : ['mailto:'])].includes(url.protocol) ? deliveryUrl(url.href) : undefined; } catch { return undefined; }
   };
   function render(value: string, line: number) {
     const heading = (level: 1 | 2 | 3 | 4 | 5 | 6): NonNullable<Components['h2']> => ({ node, children }) => {
@@ -39,7 +40,7 @@ export function DocumentationBody({ content, fileUrl, resolveImage }: { content:
           try { const id = decodeURIComponent(href.slice(1)); const scope = event.currentTarget.closest('.documentation-body'); const target = scope?.querySelector(`#${CSS.escape(id)}`); if (target instanceof HTMLElement) { event.preventDefault(); target.scrollIntoView({ block: 'start' }); target.focus({ preventScroll: true }); } } catch { /* Leave malformed anchors inert. */ }
         }}>{children}</a>;
         const target = resolved(href);
-        const external = !!target && new URL(target).origin !== window.location.origin;
+        const external = !!target && new URL(target, window.location.origin).origin !== window.location.origin;
         return <a href={target} target={external ? '_blank' : undefined} rel={external ? 'noopener noreferrer' : undefined}>{children}</a>;
       },
       img: ({ src, alt, title, width, height }) => { const url = resolved(typeof src === 'string' ? src : undefined, true); return url ? <MarkdownImage src={url} alt={alt} title={title} width={width} height={height}/> : <span className="docs-image-placeholder">{alt || '图片暂不可用'}</span>; },

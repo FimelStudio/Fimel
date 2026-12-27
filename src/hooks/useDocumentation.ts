@@ -1,3 +1,4 @@
+import { deliveryUrl, hasSiteDelivery } from '../lib/public-resources';
 import { useEffect, useState } from 'react';
 import { DOCS_MAX_BYTES, parseDocsManifest, type DocsManifest } from '../content/docs';
 
@@ -8,15 +9,18 @@ export function useDocumentation() {
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    let active = true; let reading = false; let controller: AbortController | undefined;
+    let active = true; let reading = false; let etag: string | null = null; let controller: AbortController | undefined;
     const load = async () => {
       if (reading || document.hidden) return;
       reading = true; controller = new AbortController();
       try {
         const configured = import.meta.env.VITE_DOCS_URL;
-        const url = new URL(typeof configured === 'string' && configured ? configured : 'https://download.studiofimel.com/data/docs.json', window.location.href);
-        if (url.protocol !== 'https:' && !(import.meta.env.DEV && ['localhost', '127.0.0.1'].includes(url.hostname))) throw Error('Unsupported documentation origin');
-        const response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]), cache: 'no-store', credentials: 'omit' });
+        const url = new URL(deliveryUrl(typeof configured === 'string' && configured ? configured : 'https://download.studiofimel.com/data/docs.json'), window.location.href);
+        if (url.protocol !== 'https:' && !((import.meta.env.DEV || hasSiteDelivery && url.origin === location.origin) && ['localhost', '127.0.0.1'].includes(url.hostname))) throw Error('Unsupported documentation origin');
+        const response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]), cache: 'no-store', credentials: 'omit',
+          headers: etag ? { 'If-None-Match':etag } : {},
+        });
+        if (response.status === 304 && etag) { if (active) setError(false); return; }
         let next = empty;
         if (response.status !== 404) {
           if (!response.ok || Number(response.headers.get('content-length')) > DOCS_MAX_BYTES) throw Error('Documentation unavailable');
@@ -26,6 +30,7 @@ export function useDocumentation() {
           const bytes = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
           next = parseDocsManifest(JSON.parse(new TextDecoder().decode(bytes)));
         }
+        etag = response.ok ? response.headers.get('etag') : null;
         if (active) { setData(previous => previous?.publicationId === next.publicationId ? previous : next); setError(false); }
       } catch { if (active && !controller.signal.aborted) setError(true); }
       finally { reading = false; }

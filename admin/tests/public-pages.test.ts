@@ -52,6 +52,23 @@ test('首屏按浏览器首选语言返回，明确指定的语言优先', async
   }
 });
 
+test('静态入口和网站页面统一安全策略，首页标题不重复', async () => {
+  await seed();
+  for(const path of ['/','/studio','/works','/docs','/works/not-found']) {
+    const response=await get(path);
+    const csp=response.headers.get('Content-Security-Policy')??'';
+    assert.match(csp,/frame-ancestors 'none'/);
+    assert.match(csp,/script-src 'self'/);
+    assert.doesNotMatch(csp,/script-src [^;]*'unsafe-inline'/);
+    assert.equal(response.headers.get('X-Frame-Options'),'DENY');
+    assert.equal(response.headers.get('Strict-Transport-Security'),'max-age=86400');
+    const html=await response.text();
+    if(path==='/')assert.match(html,/<title>Fimel Studio<\/title>/);
+    if(path==='/studio')assert.match(html,/fimel-public-data/);
+    if(path==='/works')assert.match(html,/浏览地图、数据包/);
+  }
+});
+
 test('首页和目录直接包含公开作品及真实链接，所有 User-Agent 返回相同正文', async () => {
   await seed();
   for (const path of ['/', '/works']) {
@@ -70,16 +87,16 @@ test('作品正文、相对图片和元信息直出；更新日志与版本下�
   await seed();
   const response = await get('/works/sample'); const html = await response.text();
   assert.equal(response.status, 200); assert.match(html, /<h1 id="可直接读取的正文">可直接读取的正文<\/h1>/);
-  assert.match(html, /https:\/\/download.studiofimel.com\/content\/sample\/rev\/image.webp/);
+  assert.match(html, /src="\/api\/public\/content\/sample\/rev\/image\.webp"/);
   assert.match(html, /href="https:\/\/studiofimel.com\/works\/sample\?tab=versions"/);
   assert.match(html, /<title>公开作品 &lt;测试&gt; \| Fimel Studio<\/title>/);
   assert.match(html, /name="description" content="来自已发布目录"/);
   assert.match(html, /rel="canonical" href="https:\/\/studiofimel.com\/works\/sample"/);
   assert.match(html, /2026-11-26/); assert.match(html, /github.com\/FimelStudio\/example/);
-  assert.doesNotMatch(html, /href="https:\/\/download.studiofimel.com\/works/);
+  assert.doesNotMatch(html, /href="(?:https:\/\/download\.studiofimel\.com|\/api\/public)\/works\//);
   assert.match(await (await get('/works/sample?tab=changelog')).text(), /这是打包的历史正文/);
   const versions = await (await get('/works/sample?tab=versions')).text();
-  assert.match(versions, /v1.1/); assert.ok(versions.includes(`href="${fileUrl}"`)); assert.match(versions, /SHA-256/);
+  assert.match(versions, /v1.1/); assert.ok(versions.includes(`href="/api/public${new URL(fileUrl).pathname}"`)); assert.match(versions, /SHA-256/);
   assert.doesNotMatch(versions, /可直接读取的正文/);
   const english = await (await get('/works/sample?lang=en')).text(); assert.match(english, /<html lang="en"/); assert.match(english, /<h1>Public project<\/h1>/);
 });
