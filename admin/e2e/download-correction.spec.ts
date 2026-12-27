@@ -20,10 +20,10 @@ test.beforeAll(async () => {
   const bundle = await build({ stdin: { contents: `import local from './admin/worker/local';
     import {collectWorkEvent} from './src/lib/work-event-worker';
     export default{fetch(request,env,ctx){
-      if(new URL(request.url).pathname==='/__collect')return collectWorkEvent(request,env.PUBLIC,env.METRICS_LIMITER);
+      if(new URL(request.url).pathname==='/__collect')return collectWorkEvent(request,env.PUBLIC,env.METRICS_LIMITER,undefined,env.METRICS);
       return local.fetch(request,env,ctx);
     }}`, resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', platform: 'browser' });
-  runtime = new Miniflare(convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2026-10-12', r2Buckets: ['PRIVATE', 'PUBLIC'],
+  runtime = new Miniflare(convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2026-10-12', r2Buckets: ['PRIVATE', 'PUBLIC', 'METRICS'],
     bindings: { ADMIN_ORIGIN: origin, ACCESS_AUD: 'local-test', ACCESS_ISSUER: 'https://local.invalid', ADMIN_EMAILS: 'local-admin@example.invalid' },
     ratelimits: { METRICS_LIMITER: { namespace_id: '12010', simple: { limit: 45, period: 60 } } } }));
   await runtime.ready;
@@ -31,7 +31,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await runtime?.dispose(); });
 test.beforeEach(async ({ page }) => {
   const privateBucket = await runtime.getR2Bucket('PRIVATE'), publicBucket = await runtime.getR2Bucket('PUBLIC');
-  for (const bucket of [privateBucket, publicBucket]) { const objects = (await bucket.list()).objects; if (objects.length) await bucket.delete(objects.map(object => object.key)); }
+  const metrics = await runtime.getR2Bucket('METRICS');
+  for (const bucket of [privateBucket, publicBucket, metrics]) { const objects = (await bucket.list()).objects; if (objects.length) await bucket.delete(objects.map(object => object.key)); }
   const fixture = (slug: string, type: Work['project']['type'] = 'datapacks') => {
     const value = makeWork(); value.project.slug = slug; value.project.type = type; value.project.title = { zh: `本地校正作品 ${slug}` }; value.project.status = 'released';
     value.project.download = `https://example.invalid/${slug}.zip`; value.markdown.description.zh = '# 校正验收正文'; return value;
@@ -42,8 +43,8 @@ test.beforeEach(async ({ page }) => {
   const manifest: PublicManifest = { schemaVersion: 2, publicationId: crypto.randomUUID(), projects: [work.project, bedrock.project], releases: {} };
   await privateBucket.put('state/library.json', JSON.stringify(originalLibrary));
   await publicBucket.put('data/works.json', JSON.stringify(manifest));
-  await publicBucket.put(workEventKey('2020-01-01'), JSON.stringify({ date: '2020-01-01', works: { [work.project.slug]: { views: 2, downloadClicks: 999 } } }));
-  await publicBucket.put(workEventKey(today), JSON.stringify({ date: today, works: { [work.project.slug]: { views: 9, downloadClicks: 7 } } }));
+  await metrics.put(workEventKey('2020-01-01'), JSON.stringify({ date: '2020-01-01', works: { [work.project.slug]: { views: 2, downloadClicks: 999 } } }));
+  await metrics.put(workEventKey(today), JSON.stringify({ date: today, works: { [work.project.slug]: { views: 9, downloadClicks: 7 } } }));
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url());
     const response = await runtime.dispatchFetch(`http://127.0.0.1${url.pathname}${url.search}`, {
@@ -87,10 +88,12 @@ test('独立校正真实R2下载数，后续点击继续增加，刷新保留且
   const anchor = (await correctionState()).correction!; expect(anchor.value).toBe(5000); expect(anchor.anchorClicks).toBe(7);
   await clickDownload(); await panel.getByRole('button', { name: '重新读取下载数', exact: true }).click();
   await expect(panel.getByTestId('current-download-count')).toHaveText('5,001');
-  const publicBucket = await runtime.getR2Bucket('PUBLIC');
-  const todayRecord = await (await publicBucket.get(workEventKey(today)))!.json<{ works: Record<string, { downloadClicks: number }> }>();
+  const metrics = await runtime.getR2Bucket('METRICS');
+  expect((await (await runtime.getR2Bucket('PUBLIC')).list({prefix:'metrics/'})).objects).toHaveLength(0);
+  expect(await metrics.head(DOWNLOAD_CORRECTIONS_KEY)).not.toBeNull();
+  const todayRecord = await (await metrics.get(workEventKey(today)))!.json<{ works: Record<string, { downloadClicks: number }> }>();
   expect(todayRecord.works[work.project.slug].downloadClicks).toBe(8);
-  const originalDay = await (await publicBucket.get(workEventKey('2020-01-01')))!.json<{ works: Record<string, { downloadClicks: number }> }>();
+  const originalDay = await (await metrics.get(workEventKey('2020-01-01')))!.json<{ works: Record<string, { downloadClicks: number }> }>();
   expect(originalDay.works[work.project.slug].downloadClicks).toBe(999);
   await page.getByRole('button', { name: '保存草稿', exact: true }).first().click();
   await expect(page.getByText('草稿已保存到私有存储。', { exact: false })).toBeVisible();
@@ -216,6 +219,7 @@ test('未公开作品解释先公开且不请求校正，基岩版保留历史�
   await expect(page.getByRole('region', { name: '校正下载数', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '完整字段', exact: true }).click(); await expect(page.locator('.json-editor')).toHaveValue(/123456/);
   expect(await (await runtime.getR2Bucket('PUBLIC')).get(DOWNLOAD_CORRECTIONS_KEY)).toBeNull();
+  expect(await (await runtime.getR2Bucket('METRICS')).get(DOWNLOAD_CORRECTIONS_KEY)).toBeNull();
 });
 
 test('当前统计读取失败不当作零值，重新读取成功才允许确认', async ({ page }) => {
