@@ -21,7 +21,7 @@ before(async () => {
   const bundle = await build({ stdin: { contents: `import local from './admin/worker/local';
     import {collectWorkEvent} from './src/lib/work-event-worker';
     export default{fetch(request,env,ctx){
-      if(new URL(request.url).pathname==='/__collect')return collectWorkEvent(request,env.PUBLIC,env.METRICS_LIMITER);
+      if(new URL(request.url).pathname==='/__collect')return collectWorkEvent(request,env.PUBLIC,env.METRICS_LIMITER,undefined,env.PUBLIC);
       const fail=request.headers.get('x-test-audit-fail');
       const privateBucket=fail?new Proxy(env.PRIVATE,{get(bucket,key){
         if(key==='put')return (name,value,options)=>{

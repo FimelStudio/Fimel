@@ -40,9 +40,21 @@ node scripts/scan-release.mjs --source-reviewed 'D:\ReviewKeys\release.pem' 'D:\
 
 ## 四、迁移统计后切换官网与后台
 
-1. 核对 Cloudflare 计划、费用、命名与配额。在同一账号准备私有桶 `fimel-metrics`，队列 `fimel-work-events` 及死信队列 `fimel-work-events-failed`。官网与后台通过 `METRICS` 读取统计，官网不绑定后台私有桶。旧桶的 `metrics/` 必须已由下载网关隔离。
+可选的队列配置如下。
+
+```json
+{
+  "queues": {
+    "producers": [{ "binding": "EVENTS", "queue": "fimel-work-events" }],
+    "consumers": [{ "queue": "fimel-work-events", "max_batch_size": 100, "max_batch_timeout": 5,
+      "max_concurrency": 1, "max_retries": 5, "retry_delay": 5, "dead_letter_queue": "fimel-work-events-failed" }]
+  }
+}
+```
+
+1. 核对 Cloudflare 计划、费用、命名与配额。在同一账号准备私有桶 `fimel-metrics`。未配置队列时，官网使用条件写直接更新该桶。缺少私有桶绑定时，停止采集，不回写公开桶。官网与后台通过 `METRICS` 读取统计，官网不绑定后台私有桶。旧桶的 `metrics/` 必须已由下载网关隔离。
 2. 切换窗口暂停旧采集和人工校正写入，记录 UTC 时间及作品分项、校正后的公开总数、对象数和字节数。用已获授权的存储工具将原桶 `metrics/works/` 和存在时的 `metrics/download-corrections.json` 按原键复制到空的私有桶。不要覆盖非空目标。核对逐文件内容、计数及校正记录。只复制，不删除原件。保持暂停直到两端都指向相同桶，防止分叉或将空库当成零。
-3. 先验证队列消费者，再切换两个 Worker。每批最多 100 条，最长等待 5 秒，按 UTC 日聚合，单个消费者串行处理。每天在同一条件写中保留最近 8192 个随机事件 ID，覆盖常规重试，超出窗口的延迟重放需单独核账。队列重试耗尽后检查死信，不盲目重放。参阅 [队列批量处理与重试](https://developers.cloudflare.com/queues/configuration/batching-retries/)。
+3. 切换两个 Worker。若启用批处理，先创建死信队列 `fimel-work-events-failed` 和队列 `fimel-work-events`，将下方配置合并到根目录 `wrangler.jsonc` 后部署并验证消费者。绑定队列后，入队失败返回 503，不再尝试直接写入。每批最多 100 条，最长等待 5 秒，按 UTC 日聚合，单个消费者串行处理。每天在同一条件写中保留最近 8192 个随机事件 ID，覆盖常规重试，超出窗口的延迟重放需单独核账。队列重试耗尽后检查死信，不盲目重放。参阅 [队列批量处理与重试](https://developers.cloudflare.com/queues/configuration/batching-retries/)。
 4. 比对迁移前后的公开总数、私有历史与校正基数。再恢复写入，使用测试作品验证浏览、下载点击、语言分项、同一事件重复投递、校正和下架后的可见范围。校正时仍在队列里的点击可能稍后入账，准确对账前等待积压清空。官网以“下载数”显示入口点击累计值，校正详情在后台核对，商店历史数保持独立。
 5. 监控 `work-event-unavailable`、`work-events-retry`、`work-events-recovered`、`work-events-failed`、死信与队列积压。遇到 `storage-writer-release-pending`、`storage-cleaner-release-pending` 或 `X-Fimel-Storage-Pending: 1` 时先按请求编号核对已写结果，在“存储与清理”排查锁。不要重复发布或直接清除锁。回滚时先暂停写入并核对切换后的增量，保留停发网关和安全策略。
 

@@ -102,7 +102,7 @@ export default {
       if (!env.PUBLIC) return new Response(null,{status:503,headers:{'Cache-Control':'no-store'}});
       return download(request, env.PUBLIC, true);
     }
-    if(new URL(request.url).pathname==='/api/work-events')return collectWorkEvent(request,env.EVENTS && env.METRICS ? env.PUBLIC : undefined,env.METRICS_LIMITER,env.EVENTS);
+    if(new URL(request.url).pathname==='/api/work-events')return collectWorkEvent(request,env.METRICS ? env.PUBLIC : undefined,env.METRICS_LIMITER,env.EVENTS,env.METRICS);
     if(new URL(request.url).pathname==='/api/work-downloads')return publicWorkDownloads(request,env.METRICS ? env.PUBLIC : undefined,env.METRICS_LIMITER,context,(caches as CacheStorage & {default:Cache}).default,env.METRICS);
     if (LEGACY_DOWNLOAD_PATHS.has(new URL(request.url).pathname)) {
       return serveLegacyDownload(request, env);

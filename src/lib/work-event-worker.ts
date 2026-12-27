@@ -7,7 +7,7 @@ import { DOWNLOAD_CORRECTIONS_KEY, parseDownloadCorrections, type DownloadCorrec
 const origins=new Set(['https://studiofimel.com','https://www.studiofimel.com','https://fimelstudio.github.io']);
 export type WorkEvent = {id:string;date:string;slug:string;kind:'view'|'download';language?:SiteLanguage};
 type Producer = {send(event:WorkEvent):Promise<unknown>};
-export async function collectWorkEvent(request:Request,bucket:R2Bucket|undefined,limiter:RateLimit|undefined, queue?:Producer) {
+export async function collectWorkEvent(request:Request,bucket:R2Bucket|undefined,limiter:RateLimit|undefined, queue?:Producer, metrics?:R2Bucket) {
   const origin=request.headers.get('origin');
   const headers=new Headers({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin'});
   if(!origin||!origins.has(origin))return new Response(null,{status:403,headers});
@@ -35,7 +35,8 @@ export async function collectWorkEvent(request:Request,bucket:R2Bucket|undefined
     if(!project||input.kind==='download'&&(project.status!=='released'||!project.downloadUrl&&!project.download&&!project.latestReleaseRepo&&!project.store&&!project.releasePage&&!publicFiles))return new Response(null,{status:404,headers});
     const event:WorkEvent = {id:eventId,date:new Date().toISOString().slice(0,10),slug,kind:input.kind,language};
     if (queue) await queue.send(event);
-    else await writeEvents(bucket,[event]); // Direct adapter used in isolated local runtimes.
+    else if (metrics) await writeEvents(metrics,[event]);
+    else return new Response(null,{status:503,headers});
     return new Response(null,{status:204,headers});
   }catch{
     console.error(JSON.stringify({operation:'work-event-unavailable'}));
