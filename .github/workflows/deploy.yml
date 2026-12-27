@@ -43,7 +43,7 @@ jobs:
           npx --no-install playwright test tests/datapack-categories.spec.ts tests/public-pages.spec.ts tests/r2-downloads.spec.ts
       - name: Setup Pages
         id: pages
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Build
         run: npm run build
         env:
